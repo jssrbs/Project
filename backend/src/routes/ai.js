@@ -28,9 +28,6 @@ function readPositiveInt(value, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-/* ------------------------------------------------------------------ */
-/* Rate limiting (per IP)                                              */
-/* ------------------------------------------------------------------ */
 
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -45,9 +42,6 @@ const aiLimiter = rateLimit({
   )
 });
 
-/* ------------------------------------------------------------------ */
-/* Client IA (chargé à la demande, une clé absente ne plante pas)       */
-/* ------------------------------------------------------------------ */
 
 let client;
 let clientSignature = '';
@@ -74,9 +68,6 @@ function getClient() {
   return client;
 }
 
-/* ------------------------------------------------------------------ */
-/* Validation                                                          */
-/* ------------------------------------------------------------------ */
 
 function normalizeMessages(input) {
   if (!Array.isArray(input) || input.length === 0) {
@@ -121,9 +112,6 @@ function normalizeMessages(input) {
   return { messages };
 }
 
-/* ------------------------------------------------------------------ */
-/* Routes                                                              */
-/* ------------------------------------------------------------------ */
 
 router.get('/status', (_req, res) => {
   res.json({
@@ -187,7 +175,6 @@ router.post('/chat', aiLimiter, async (req, res) => {
     const errorName = error && error.name;
     const errorMessage = String(error && error.message ? error.message : '');
 
-    // Connection-level failures are subclasses of APIError: check them first.
     if (errorName === 'APIConnectionTimeoutError' || errorName === 'AbortError' || /timed out/i.test(errorMessage)) {
       return errorJson(res, 504, 'AI_TIMEOUT', 'L\'assistant met trop de temps à répondre. Réessayez.');
     }
@@ -196,8 +183,6 @@ router.post('/chat', aiLimiter, async (req, res) => {
       return errorJson(res, 502, 'AI_UNREACHABLE', 'Impossible de joindre le service IA. Vérifiez la connexion Internet du serveur.');
     }
 
-    // Gemini renvoie parfois un 400 sans corps JSON exploitable par le SDK.
-    // Comme la requête est déjà validée, la cause la plus probable est la clé.
     if (error && error.status === 400 && readProvider() === 'gemini') {
       return errorJson(res, 502, 'AI_AUTH_ERROR', 'Gemini a refusé la requête (clé API invalide ou requête non prise en charge). Vérifiez GEMINI_API_KEY dans backend/.env.');
     }

@@ -1,0 +1,51 @@
+ÉTAT DU PROJET — BACKEND + ASSISTANT IA
+========================================
+
+Déjà présent dans le ZIP original :
+- Site HTML/CSS/JavaScript.
+- Navigation entre les six sections.
+- Modules pédagogiques interactifs.
+- Quiz avec correction et score côté navigateur.
+
+Ajouté dans cette version :
+- Backend Express dans backend/.
+- Connexion MongoDB Atlas avec reconnexion automatique.
+- Route de santé /api/health.
+- Collecte des visites de sections.
+- Enregistrement des résultats du quiz.
+- Identifiant de session aléatoire et temporaire dans sessionStorage.
+- Assistant IA flottant « Tuteur IA » sur toutes les pages.
+- Fournisseur Gemini (gemini-2.5-flash) via endpoint compatible OpenAI ;
+  OpenAI reste disponible en alternative.
+- Route sécurisée POST /api/ai/chat (clé uniquement dans backend/.env).
+- Validation des messages, limitation de débit, délai maximal.
+- Réponses en français et en arabe avec interface RTL.
+- Quiz et correction pédagogique par l'IA.
+- Historique de discussion limité à sessionStorage (jamais dans MongoDB).
+- Documentation : GUIDE/ASSISTANT_IA.txt.
+
+À configurer par l'étudiant :
+- Créer le cluster MongoDB Atlas.
+- Remplir backend/.env (MongoDB + GEMINI_API_KEY).
+- Installer les dépendances (npm install dans backend/).
+- Démarrer le backend et tester.
+- Déployer le backend séparément pour le site GitHub Pages.
+
+Pas encore réalisé :
+- Tableau de bord étudiant.
+- Affichage de l'historique des résultats dans le frontend.
+- Déploiement public du backend.
+
+Vérifications réalisées :
+- API : validation, erreurs, délai, limitation de débit, réponses FR/AR,
+  quiz et correction, routes analytics et santé.
+- Navigateur : interface FR/AR, RTL, mobile, tablette, clavier, Effacer,
+  Réessayer, et navigation dans les six laboratoires + quiz du site.
+- Aucune clé API n'est présente dans le frontend.
+- Appels réels à Gemini vérifiés (FR, AR, quiz, clé invalide, modèle
+  inexistant) et test de bout en bout dans le navigateur.
+- La correction d'une réponse de quiz n'a été testée qu'avec le serveur mock,
+  pas avec Gemini en conditions réelles.
+- Un appel réel direct à OpenAI n'a pas été testé ; Gemini a été utilisé.
+
+Ne pas présenter les éléments « pas encore réalisés » comme terminés.

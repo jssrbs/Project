@@ -1,0 +1,79 @@
+PROMPT POUR OPENCODE OU CLAUDE — ÉTAPE SUIVANTE : ASSISTANT IA
+=============================================================
+
+STATUT : CETTE ÉTAPE A ÉTÉ RÉALISÉE.
+Ce fichier est conservé comme historique de la demande.
+La configuration et les tests sont documentés dans GUIDE/ASSISTANT_IA.txt.
+L'étape encore à réaliser est le tableau de bord étudiant.
+
+Tu travailles sur le projet universitaire "Inside the Computer".
+C'est un site éducatif existant en HTML, CSS et JavaScript natifs.
+Le site comprend les sections home, decouvrir, circulation, binaire,
+images, video et synthese.
+
+OBJECTIF
+--------
+Ajouter un assistant pédagogique basé sur une API d'intelligence
+artificielle, sans reconstruire le frontend et sans casser les modules
+existants.
+
+ARCHITECTURE EXISTANTE
+----------------------
+- Frontend : HTML, CSS, JavaScript ES modules.
+- Fichier d'entrée frontend : js/main.js.
+- Backend ajouté : dossier backend/.
+- Backend : Node.js + Express.
+- Base documentaire : MongoDB Atlas.
+- Client API frontend : js/backend-api.js.
+- Configuration frontend : js/api-config.js.
+- Le frontend est prévu pour GitHub Pages.
+- Le backend est hébergé séparément.
+
+CONSIGNES OBLIGATOIRES
+----------------------
+1. Inspecte d'abord tous les fichiers concernés avant de modifier.
+2. Conserve le design, les couleurs, la typographie et le responsive
+   existants.
+3. Ne migre pas le projet vers React, Vue ou un autre framework.
+4. Ne supprime et ne réécris pas les modules pédagogiques existants.
+5. N'ajoute aucune clé secrète dans le frontend.
+6. La clé API IA doit être lue exclusivement depuis une variable
+   d'environnement du backend, par exemple AI_API_KEY.
+7. Ajoute une route backend POST /api/assistant.
+8. Valide les messages côté serveur et limite leur longueur.
+9. Ajoute une limite raisonnable de requêtes pour éviter les abus.
+10. Le chatbot doit répondre en français par défaut et expliquer les
+    notions simplement, avec des exemples adaptés aux débutants.
+11. Son domaine doit être le contenu du site : composants, circulation
+    des données, binaire, ASCII/Unicode, pixels, RGB, résolution,
+    FPS, compression et quiz.
+12. En cas de question hors sujet, il doit poliment ramener l'utilisateur
+    vers les notions informatiques du projet.
+13. Ne prétends pas que l'IA connaît le contenu exact du site si tu ne
+    lui fournis pas ce contexte.
+14. Affiche un état de chargement, les erreurs réseau et un bouton
+    permettant de réessayer.
+15. Assure l'accessibilité clavier et mobile.
+16. N'enregistre pas les conversations par défaut. Si tu proposes de
+    les enregistrer, explique quelles données sont conservées et
+    demande un choix explicite.
+17. Mets à jour GUIDE/ETAPES_A_SUIVRE.txt avec les nouvelles étapes.
+18. Mets à jour .env.example avec le nom de la variable IA, jamais
+    avec une vraie clé.
+19. Fournis la liste précise des fichiers créés et modifiés.
+20. Exécute les vérifications possibles et explique comment tester
+    manuellement.
+
+FOURNIS UN RÉSULTAT COMPLET
+---------------------------
+- Code backend fonctionnel.
+- Interface chatbot intégrée au site existant.
+- CSS cohérent avec le design.
+- Instructions d'installation et de configuration.
+- Tests manuels étape par étape.
+- Liste des variables d'environnement.
+- Aucun secret réel dans les fichiers.
+
+Avant de terminer, vérifie que les anciennes sections et le quiz
+fonctionnent toujours. Ne dis pas que l'intégration fonctionne si tu
+n'as pas pu la tester.

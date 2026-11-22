@@ -1,0 +1,219 @@
+ASSISTANT IA — GUIDE D'UTILISATION ET DE CONFIGURATION
+=====================================================
+
+1. CE QUE FAIT L'ASSISTANT
+--------------------------
+Un bouton flottant « Tuteur IA » est présent sur tout le site. Il ouvre une
+fenêtre de discussion qui permet de :
+
+- poser des questions sur les composants de l'ordinateur (CPU, RAM, GPU,
+  stockage, carte mère, alimentation, périphériques) ;
+- comprendre la circulation des données et le langage binaire
+  (bits, octets, ASCII, Unicode, UTF-8) ;
+- comprendre les images numériques (pixels, résolution, RGB, profondeur de
+  couleur, formats, compression) et la vidéo (FPS, codecs, conteneurs,
+  estimation de taille) ;
+- demander des explications simples, des exemples ou plus de détails ;
+- demander un petit quiz, répondre, puis recevoir une correction expliquée.
+
+L'assistant répond en français ou en arabe. La langue peut être choisie avec
+les boutons FR / ع dans l'en-tête de la fenêtre. En arabe, l'interface passe
+automatiquement en écriture de droite à gauche (RTL).
+
+Limites volontaires :
+- L'assistant est limité aux notions du parcours. Il refuse poliment les
+  sujets hors sujet.
+- Il ne prétend pas qu'une notion est « expliquée dans le site » si elle ne
+  figure pas dans le contexte du cours.
+- L'historique de la conversation reste dans sessionStorage (onglet courant).
+  Il est effacé à la fermeture de l'onglet et n'est jamais envoyé à MongoDB.
+
+2. FICHIERS AJOUTÉS OU MODIFIÉS
+-------------------------------
+Ajoutés :
+- backend/src/ai/knowledge.js
+    Contexte pédagogique du cours (6 sections + quiz) et règles du tuteur
+    (périmètre, langue, style, sécurité). Ce fichier n'est jamais servi au
+    navigateur.
+- backend/src/ai/config.js
+    Sélection du fournisseur (Gemini ou OpenAI), de la clé, du modèle et de
+    l'URL de l'API.
+- backend/src/routes/ai.js
+    Route POST /api/ai/chat, validation, limitation de débit, appel au
+    fournisseur, traduction des erreurs en JSON.
+- css/ai-tutor.css
+    Style du bouton et de la fenêtre de discussion (desktop, tablette,
+    mobile, RTL, mouvement réduit).
+- js/ai-tutor.js
+    Module autonome de l'interface : historique, rendu Markdown limité et
+    sécurisé, envoi au backend, états de chargement et d'erreur, accessibilité.
+- GUIDE/ASSISTANT_IA.txt
+    Ce guide.
+
+Modifiés :
+- index.html
+    Ajout du lien vers css/ai-tutor.css.
+- js/main.js
+    Initialisation du tuteur dans un bloc try/catch : une erreur de
+    l'assistant ne peut pas empêcher le site de fonctionner.
+- backend/src/server.js
+    Montage de /api/ai, route 404 JSON, démarrage résilient si MongoDB est
+    indisponible, route /api/health enrichie, origines CORS locales.
+- backend/src/db.js
+    Reconnexion MongoDB avec temporisation et message d'erreur TLS explicite.
+- backend/.env.example
+    Variables AI_PROVIDER, GEMINI_API_KEY, AI_API_KEY, AI_MODEL,
+    AI_MAX_REQUESTS_PER_MINUTE.
+- backend/package.json
+    Dépendances openai (v6) et express-rate-limit (v8).
+- GUIDE/ETAT_DU_PROJET.txt, GUIDE/ETAPES_A_SUIVRE.txt, README-DEMARRAGE.txt,
+  backend/README.txt
+    Mise à jour de la documentation.
+
+3. CONFIGURER LA CLÉ API
+------------------------
+Deux fournisseurs sont pris en charge. Gemini est recommandé (offre gratuite).
+
+--- Option A — Gemini (recommandé) ---
+1. Créer une clé sur https://aistudio.google.com/apikey
+2. Ouvrir backend/.env (le créer à partir de .env.example si nécessaire).
+3. Ajouter :
+
+   AI_PROVIDER=gemini
+   GEMINI_API_KEY=AIza-votre-cle-privee
+   AI_MODEL=gemini-2.5-flash
+   AI_MAX_REQUESTS_PER_MINUTE=10
+
+4. Redémarrer le backend (Ctrl+C puis npm run dev).
+
+Gemini est appelé via son endpoint compatible OpenAI
+(https://generativelanguage.googleapis.com/v1beta/openai/), donc le même
+SDK et le même code d'appel sont utilisés.
+
+--- Option B — OpenAI ---
+1. Créer une clé sur https://platform.openai.com/api-keys
+2. Dans backend/.env :
+
+   AI_PROVIDER=openai
+   AI_API_KEY=sk-votre-cle-privee
+   AI_MODEL=gpt-4o-mini
+
+3. Redémarrer le backend.
+
+Règles de sécurité :
+- La clé reste uniquement dans backend/.env.
+- Ne jamais la mettre dans index.html, css/, js/ ou un dépôt GitHub.
+- Ne jamais la coller dans une conversation, un chat ou une capture d'écran.
+  Google révoque automatiquement les clés détectées comme divulguées.
+- Le fichier .env ne doit jamais être publié ni envoyé à un service tiers.
+- Si une clé a été exposée, la révoquer immédiatement chez le fournisseur
+  (Google AI Studio ou OpenAI) et en créer une nouvelle.
+
+Sans clé, le site continue de fonctionner : l'assistant affiche un message
+clair indiquant que la configuration est incomplète.
+
+4. DÉMARRER LE BACKEND
+----------------------
+Dans un terminal :
+
+   cd backend
+   npm install
+   npm run dev
+
+Puis ouvrir http://localhost:3000/api/health
+
+Réponse attendue (selon l'état) :
+
+   {"ok":true,"service":"inside-the-computer-api",
+    "database":"connected","ai":"configured","aiProvider":"gemini"}
+
+- "database":"unavailable" signifie que MongoDB n'est pas joignable ; le
+  serveur reste utilisable et réessaie en arrière-plan.
+- "ai":"not_configured" signifie qu'aucune clé IA n'est renseignée.
+
+Route de diagnostic : GET http://localhost:3000/api/ai/status
+
+5. TESTER L'ASSISTANT
+---------------------
+1. Démarrer le backend.
+2. Ouvrir le site avec Live Server (ou tout serveur statique local).
+3. Cliquer sur le bouton « Tuteur IA » en bas à droite.
+4. Essayer une question suggérée : « Explique-moi le processeur. »
+5. Vérifier l'indicateur de saisie, puis la réponse.
+6. Cliquer sur « ع » et poser une question en arabe : la fenêtre doit passer
+   en RTL et la réponse doit être en arabe.
+7. Demander « Fais-moi un petit quiz. », répondre, puis vérifier la correction.
+8. Tester « Effacer la conversation ».
+9. Tester le comportement sans backend : arrêter le serveur, envoyer une
+   question, vérifier le message d'erreur, redémarrer le serveur puis cliquer
+   sur « Réessayer ».
+10. Tester sur mobile : la fenêtre doit occuper l'écran, sans débordement
+    horizontal, avec le champ de saisie accessible.
+
+6. DÉPANNAGE
+------------
+« L'assistant n'est pas encore configuré »
+  Aucune clé dans backend/.env, ou le backend n'a pas été redémarré après
+  l'ajout de la clé.
+
+« Impossible de joindre le serveur »
+  Le backend n'est pas démarré, ou js/api-config.js ne pointe pas vers la
+  bonne adresse. En local : http://localhost:3000
+  Vérifier aussi l'adresse exacte du site (origine + port). En développement,
+  tout port localhost / 127.0.0.1 est accepté automatiquement. En production,
+  ajouter l'origine exacte dans FRONTEND_ORIGIN puis redémarrer le backend.
+
+« La clé API de l'assistant est invalide »
+  Vérifier GEMINI_API_KEY (Gemini) ou AI_API_KEY (OpenAI) : clé révoquée,
+  incomplète ou appartenant à un autre compte. Une clé publiée sur Internet
+  est automatiquement révoquée par Google.
+
+« Le modèle est introuvable »
+  Vérifier AI_MODEL. Pour Gemini : gemini-2.5-flash. Pour OpenAI : gpt-4o-mini.
+
+« Trop de questions envoyées »
+  Limite de débit atteinte (10 requêtes/minute par IP par défaut). Attendre
+  une minute ou ajuster AI_MAX_REQUESTS_PER_MINUTE.
+
+Erreur CORS dans la console
+  En développement, tout port localhost / 127.0.0.1 est accepté. En
+  production, ajouter l'adresse exacte du site (origine + port) dans
+  FRONTEND_ORIGIN, puis redémarrer le backend.
+
+MongoDB indisponible / erreur TLS
+  Vérifier Network Access dans Atlas et la connexion réseau. Le backend
+  démarre quand même en mode dégradé ; les statistiques répondent 503 tant
+  que la base n'est pas reconnectée, mais l'assistant IA reste disponible.
+
+7. CE QUI A ÉTÉ TESTÉ
+---------------------
+Tests réalisés pendant le développement :
+
+- Démarrage du backend avec et sans clé IA.
+- Validation : messages absents, vides, trop longs, rôles non autorisés,
+  historique trop long, dernière réponse non utilisateur.
+- Route inconnue : 404 JSON.
+- Réponses françaises et arabes, détection automatique de l'arabe.
+- Quiz (3 questions) dans une conversation multi-tours.
+- Erreurs : clé invalide, modèle inexistant, délai dépassé, limitation de
+  débit (HTTP 429), service inaccessible.
+- Interface : ouverture/fermeture, suggestions, indicateur de saisie,
+  prévention des envois vides et des doubles envois, Effacer, Réessayer,
+  touche Échap, retour du focus.
+- RTL arabe, police arabe, absence de débordement horizontal.
+- Affichage mobile (390×844 et 360×640) et tablette (768×1024).
+- Navigation et laboratoires des six sections, quiz complet (score et
+  correction) toujours fonctionnels.
+- Appels réels à Gemini (gemini-2.5-flash) : réponse française, réponse arabe,
+  quiz généré, erreur de clé invalide, modèle inexistant.
+- Appel réel de bout en bout dans le navigateur : question FR, réponse FR,
+  bascule en arabe, réponse arabe et interface RTL.
+- Absence de clé API dans les fichiers du frontend et dans les requêtes
+  envoyées par le navigateur.
+
+Non testé :
+- Un appel réel direct à OpenAI (le code OpenAI reste disponible, mais les
+  tests réels ont été faits avec Gemini).
+- La correction d'une réponse de quiz par Gemini en conditions réelles
+  (la correction a été testée avec le serveur mock).
+- Le déploiement public du backend.

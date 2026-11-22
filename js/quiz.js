@@ -1,3 +1,4 @@
+import { trackQuizResult } from './backend-api.js';
 import { t, onLanguageChange, applyTranslations } from './translations.js';
 
 let state = null;
@@ -20,7 +21,7 @@ function create(tag, attrs = {}, children = []) {
 }
 
 function resetQuiz(phase = 'intro') {
-  Object.assign(state, { phase, index: 0, score: 0, answered: false, choice: null, feedback: '', hintOpen: false });
+  Object.assign(state, { phase, index: 0, score: 0, answered: false, choice: null, feedback: '', hintOpen: false, resultSubmitted: false });
   render();
 }
 
@@ -130,6 +131,10 @@ function render() {
     ]);
     body.append(card);
   } else if (s.phase === 'complete') {
+    if (!s.resultSubmitted) {
+      s.resultSubmitted = true;
+      trackQuizResult(s.score, s.total);
+    }
     const summary = (q.completeBody || 'Vous avez obtenu {score} bonnes réponses sur {total}.').replace('{score}', s.score).replace('{total}', s.total);
     const missions = Array.isArray(q.missions) ? q.missions : [];
     const ratio = Math.round((s.score / s.total) * 100);

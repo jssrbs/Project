@@ -1,11 +1,3 @@
-/**
- * Base de connaissances du tuteur IA.
- *
- * IMPORTANT : ce contenu est extrait du parcours réel du site
- * (index.html, js/translations.js, modules des sections et quiz).
- * Ne pas y ajouter de leçon qui n'existe pas dans le projet.
- */
-
 const LESSON_CONTEXT = `
 PROJET « Inside the Computer » — parcours pédagogique interactif en 6 sections.
 Public : étudiants débutants. Le site est en français ; l'assistant peut répondre en français ou en arabe.

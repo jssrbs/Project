@@ -1,6 +1,8 @@
+import { trackSectionView } from './backend-api.js';
 import { initTranslations, t } from './translations.js';
 import { initNavigation, getCurrentView } from './navigation.js';
 import { initExperience } from './experience.js';
+import { initAiTutor } from './ai-tutor.js';
 
 const labLoaders = {
   decouvrir: () => import('./computer.js').then((m) => m.initComputerLab),
@@ -38,10 +40,20 @@ async function mountView(view) {
 function init() {
   document.documentElement.classList.add('js');
   initTranslations();
-  document.addEventListener('app:navigate', (event) => { mountView(event.detail.view); });
+  document.addEventListener('app:navigate', (event) => {
+    mountView(event.detail.view);
+    trackSectionView(event.detail.view);
+  });
   initNavigation();
   initExperience();
+  try {
+    initAiTutor();
+  } catch (error) {
+    // The assistant must never prevent the educational site from working.
+    console.error('Le tuteur IA n’a pas pu être initialisé.', error);
+  }
   mountView(getCurrentView());
+  trackSectionView(getCurrentView());
   document.documentElement.classList.add('is-ready');
 }
 

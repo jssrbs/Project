@@ -1,10 +1,3 @@
-/**
- * Fournisseur d'IA : OpenAI ou Gemini.
- *
- * Gemini est utilisé via son endpoint compatible OpenAI, ce qui permet de
- * garder le même SDK et le même code d'appel. La clé reste côté serveur.
- */
-
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/';
 const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
 const OPENAI_DEFAULT_MODEL = 'gpt-4o-mini';

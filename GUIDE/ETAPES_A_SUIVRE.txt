@@ -1,0 +1,190 @@
+INSIDE THE COMPUTER — GUIDE D'INSTALLATION ET DE SUIVI
+======================================================
+
+IMPORTANT
+---------
+Le projet original en HTML, CSS et JavaScript est conservé.
+Cette version ajoute :
+1. Un backend Node.js + Express.
+2. Une connexion à MongoDB Atlas.
+3. La collecte des visites des sections.
+4. L'enregistrement des résultats du quiz.
+5. Un assistant IA pédagogique flottant (français / arabe).
+
+Le tableau de bord étudiant sera réalisé dans une étape suivante.
+Le site continue à fonctionner même si le backend ou l'IA ne sont pas encore
+configurés.
+
+ÉTAPE 0 — PRÉPARER LE PROJET
+----------------------------
+1. Extraire le ZIP.
+2. Ouvrir le dossier Inside_the_Computer avec VS Code.
+3. Ne pas supprimer les dossiers css, js ou assets.
+4. Installer Node.js version 20 ou supérieure :
+   https://nodejs.org/
+5. Redémarrer VS Code après l'installation si nécessaire.
+
+ÉTAPE 1 — CRÉER LA BASE MONGODB ATLAS
+-------------------------------------
+1. Ouvrir https://www.mongodb.com/atlas/database
+2. Créer un compte ou se connecter.
+3. Créer un projet nommé InsideTheComputer.
+4. Créer un cluster gratuit (Free).
+5. Dans Database Access, créer un utilisateur de base de données.
+   Exemple de nom : inside_app_user
+   Créer un mot de passe fort et le conserver en lieu sûr.
+   Ce compte n'est pas votre compte MongoDB de connexion au site.
+6. Dans Network Access, ajouter votre adresse IP actuelle.
+   Pour un test temporaire seulement, vous pouvez utiliser 0.0.0.0/0.
+   Attention : cette règle autorise toutes les adresses IP. Ne la gardez
+   pas pour une application publique si vous pouvez limiter l'accès.
+7. Dans Database, cliquer sur Connect puis Drivers.
+8. Choisir Node.js et copier la chaîne de connexion.
+9. Remplacer <password> par le mot de passe du Database User.
+   Si le mot de passe contient des caractères spéciaux, encoder ces
+   caractères pour une URL ou choisir un mot de passe adapté.
+10. Ne jamais mettre cette chaîne dans le JavaScript du frontend,
+    dans GitHub ou dans une capture d'écran publique.
+
+ÉTAPE 2 — CONFIGURER LE BACKEND
+-------------------------------
+1. Ouvrir le terminal VS Code.
+2. Aller dans le dossier backend :
+   cd backend
+3. Installer les dépendances :
+   npm install
+4. Copier le fichier .env.example et le nommer .env.
+   Windows PowerShell :
+   Copy-Item .env.example .env
+   Windows CMD :
+   copy .env.example .env
+5. Ouvrir backend/.env et remplacer MONGODB_URI par votre chaîne Atlas.
+6. Garder :
+   MONGODB_DB_NAME=inside_the_computer
+7. Pour le test local, FRONTEND_ORIGIN doit autoriser l'adresse de
+   votre serveur Live Server. Exemple :
+   FRONTEND_ORIGIN=http://127.0.0.1:5500,http://localhost:5500
+8. Enregistrer .env. Ce fichier est privé et ne doit jamais être envoyé
+   sur GitHub.
+
+ÉTAPE 2BIS — CONFIGURER L'ASSISTANT IA
+--------------------------------------
+1. Créer une clé Gemini sur https://aistudio.google.com/apikey
+2. Dans backend/.env, ajouter :
+   AI_PROVIDER=gemini
+   GEMINI_API_KEY=AIza-votre-cle-privee
+   AI_MODEL=gemini-2.5-flash
+   AI_MAX_REQUESTS_PER_MINUTE=10
+3. Redémarrer le backend après toute modification de .env.
+4. Ne jamais copier cette clé dans le JavaScript du frontend.
+5. Guide détaillé : GUIDE/ASSISTANT_IA.txt
+   (OpenAI reste disponible : AI_PROVIDER=openai + AI_API_KEY.)
+
+ÉTAPE 3 — DÉMARRER LE BACKEND
+-----------------------------
+Dans le terminal situé dans backend :
+   npm run dev
+
+Si tout fonctionne, vous devez voir un message indiquant que MongoDB
+est connecté et que l'API écoute sur le port 3000.
+
+Tester dans le navigateur :
+   http://localhost:3000/api/health
+
+Réponse attendue :
+   {"ok":true,"service":"inside-the-computer-api",
+    "database":"connected","ai":"configured","aiProvider":"gemini"}
+
+Selon la configuration :
+- database = connected ou unavailable (MongoDB indisponible mais API active).
+- ai = configured ou not_configured (clé IA absente).
+
+Si vous obtenez une erreur :
+- Vérifier MONGODB_URI.
+- Vérifier le mot de passe du Database User.
+- Vérifier Network Access dans Atlas.
+- Vérifier que Node.js est installé avec : node -v
+- Vérifier que npm install s'est terminé sans erreur.
+
+ÉTAPE 4 — DÉMARRER LE SITE
+--------------------------
+1. Laisser le terminal du backend ouvert.
+2. Ouvrir le dossier principal Inside_the_Computer dans VS Code.
+3. Lancer index.html avec l'extension Live Server.
+4. Ouvrir le site avec l'adresse Live Server.
+5. Naviguer entre Accueil, Découvrir, Circulation, Binaire, Images,
+   Vidéo et Synthèse.
+6. Terminer le quiz.
+
+Le frontend envoie :
+- Un événement section_view lorsqu'une section est visitée.
+- Un résultat au serveur lorsque le quiz est terminé.
+
+Un identifiant aléatoire de session est conservé dans sessionStorage.
+Il ne contient ni nom, ni email, ni numéro étudiant.
+Les données sont envoyées uniquement si le backend répond.
+
+ÉTAPE 5 — VÉRIFIER LES DONNÉES DANS MONGODB
+------------------------------------------
+1. Ouvrir MongoDB Atlas.
+2. Aller dans Database > Browse Collections.
+3. Ouvrir la base inside_the_computer.
+4. Après les premières interactions, les collections suivantes
+   doivent apparaître :
+   - learning_events
+   - quiz_results
+5. learning_events contient les visites de sections.
+6. quiz_results contient les scores et pourcentages des quiz.
+
+Les collections peuvent ne pas apparaître avant le premier événement
+ou le premier résultat enregistré.
+
+ÉTAPE 6 — PRÉPARER LE DÉPLOIEMENT
+---------------------------------
+Le site statique peut rester sur GitHub Pages.
+Le backend Node.js doit être hébergé séparément sur un service qui
+supporte Node.js (par exemple Render ou Railway).
+
+Pour le déploiement :
+1. Déployer le dossier backend sur un hébergeur Node.js.
+2. Ajouter les variables d'environnement dans le tableau de bord
+   de l'hébergeur : MONGODB_URI, MONGODB_DB_NAME, FRONTEND_ORIGIN,
+   AI_PROVIDER, GEMINI_API_KEY, AI_MODEL, AI_MAX_REQUESTS_PER_MINUTE.
+3. Dans FRONTEND_ORIGIN, autoriser :
+   https://jssr1.github.io
+4. Copier l'URL HTTPS publique du backend.
+5. Modifier js/api-config.js :
+   window.INSIDE_API_BASE = 'https://VOTRE-API-PUBLIQUE';
+6. Publier les modifications du frontend sur GitHub Pages.
+7. Tester /api/health puis faire un quiz sur le site public.
+
+Ne publiez jamais le fichier backend/.env.
+
+ÉTAPE 7 — ASSISTANT IA (RÉALISÉ)
+--------------------------------
+L'assistant pédagogique IA est maintenant intégré :
+- route backend sécurisée POST /api/ai/chat ;
+- fournisseur Gemini (gemini-2.5-flash), OpenAI possible en alternative ;
+- clé API stockée uniquement dans backend/.env ;
+- interface de chat flottante sur tout le site ;
+- réponses limitées au contenu pédagogique du projet ;
+- français, arabe et interface RTL ;
+- quiz et correction par l'IA.
+
+Voir GUIDE/ASSISTANT_IA.txt pour la configuration et les tests.
+
+PROCHAINE ÉTAPE — TABLEAU DE BORD ÉTUDIANT
+-----------------------------------------
+- Lire les résultats depuis MongoDB via le backend.
+- Afficher les scores et la progression.
+- Tester les erreurs, les connexions et les règles de sécurité.
+
+RÈGLES IMPORTANTES
+------------------
+- Ne jamais mettre MONGODB_URI dans un fichier JavaScript public.
+- Ne jamais mettre une clé API IA dans le frontend.
+- Ne jamais envoyer backend/.env à OpenCode, Claude ou GitHub.
+- Garder une copie du ZIP original avant chaque grande modification.
+- Tester le site après chaque étape.
+- Ne pas prétendre qu'une fonctionnalité est terminée avant de l'avoir
+  testée réellement.
