@@ -1,6 +1,6 @@
 import { t, onLanguageChange, applyTranslations } from './translations.js';
 import { 
-  adminGetUsers, adminGetUser, adminUpdateUser, adminDeleteUser,
+  adminGetUsers, adminGetUser, adminCreateUser, adminUpdateUser, adminDeleteUser, adminUpdateUserStatus,
   adminGetCategories, adminCreateCategory, adminUpdateCategory, adminDeleteCategory,
   adminGetQuizzes, adminCreateQuiz, adminUpdateQuiz, adminDeleteQuiz,
   adminGetQuestions, adminCreateQuestion, adminUpdateQuestion, adminDeleteQuestion,
@@ -8,13 +8,16 @@ import {
   adminGetSections, adminCreateSection, adminUpdateSection, adminDeleteSection,
   adminGetResources, adminCreateResource, adminUpdateResource, adminDeleteResource,
   adminGetReferences, adminCreateReference, adminUpdateReference, adminDeleteReference,
-  adminGetQuizStats, adminGetUserStats
-} from './backend-api.js';
+  adminGetQuizStats, adminGetUserStats, adminGetOverview, adminGetResults, adminGetResult,
+  adminGetRankings, adminGetGamificationSettings, adminUpdateGamificationSettings,
+  authMe,
+  uploadFile
+} from './backend-api.js?v=4';
 
 let state = {
   root: null,
   body: null,
-  currentTab: 'dashboard',
+  currentTab: 'overview',
   currentView: 'list',
   currentEntity: null,
   currentEntityId: null,
@@ -23,7 +26,7 @@ let state = {
   totalPages: 1,
   unsub: null,
   tabs: [
-    { id: 'dashboard', label: 'admin.tabs.dashboard', icon: '📊' },
+    { id: 'overview', label: 'Vue d’ensemble', icon: '📊' },
     { id: 'users', label: 'admin.tabs.users', icon: '👥' },
     { id: 'categories', label: 'admin.tabs.categories', icon: '📁' },
     { id: 'quizzes', label: 'admin.tabs.quizzes', icon: '❓' },
@@ -32,7 +35,10 @@ let state = {
     { id: 'sections', label: 'admin.tabs.sections', icon: '📖' },
     { id: 'resources', label: 'admin.tabs.resources', icon: '📄' },
     { id: 'references', label: 'admin.tabs.references', icon: '🔗' },
-    { id: 'stats', label: 'admin.tabs.stats', icon: '📈' }
+    { id: 'results', label: 'Résultats', icon: '🎯' },
+    { id: 'rankings', label: 'Classement', icon: '🏆' },
+    { id: 'stats', label: 'admin.tabs.stats', icon: '📈' },
+    { id: 'settings', label: 'Paramètres', icon: '⚙️' }
   ]
 };
 
@@ -71,24 +77,53 @@ async function switchTab(tabId) {
   state.currentEntityId = null;
   state.page = 1;
   state.searchQuery = '';
+  state.root?.querySelectorAll('.admin-tab').forEach(button => {
+    const active = button.dataset.tab === tabId;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
   await renderTabContent();
 }
 
-async function renderTabContent() {
+let renderQueue = Promise.resolve();
+let renderPending = false;
+
+function renderTabContent() {
+  if (renderPending) return renderQueue;
+  renderPending = true;
+  const run = renderQueue.then(async () => {
+    renderPending = false;
+    await performTabRender();
+  });
+  renderQueue = run.catch(() => {});
+  return run;
+}
+
+async function performTabRender() {
   const tab = state.tabs.find(t => t.id === state.currentTab);
-  if (!tab) return;
+  if (!tab || !state.body) return;
 
   state.body.innerHTML = '';
   state.body.className = 'admin-body';
 
+  const addButton = state.currentView === 'list' && !['overview', 'results', 'rankings', 'settings', 'stats'].includes(tab.id)
+    ? create('button', { class: 'button button--primary admin-header__add', onclick: () => showCreateForm(tab.id) }, [
+        create('span', { text: '+' }),
+        create('span', { text: t('admin.addNew') })
+      ])
+    : null;
+
   const header = create('header', { class: 'admin-header' }, [
     create('h1', { class: 'admin-header__title', text: t(tab.label) }),
-    state.currentView === 'list' && tab.id !== 'dashboard' && tab.id !== 'stats' 
-      ? create('button', { class: 'button button--primary admin-header__add', onclick: () => showCreateForm(tab.id) }, [
-          create('span', { text: '+' }),
-          create('span', { text: t('admin.addNew') })
+    tab.id === 'courses' && state.currentView === 'list'
+      ? create('div', { class: 'admin-header__actions' }, [
+          create('button', { class: 'button button--ghost admin-import-open', onclick: () => openCourseImport() }, [
+            create('span', { text: '⇪' }),
+            create('span', { text: 'Importer un cours' })
+          ]),
+          addButton
         ])
-      : null,
+      : addButton,
     state.currentView !== 'list' 
       ? create('button', { class: 'button button--ghost admin-header__back', onclick: () => { state.currentView = 'list'; state.currentEntity = null; state.currentEntityId = null; renderTabContent(); } }, [
           create('span', { text: '←' }),
@@ -98,7 +133,7 @@ async function renderTabContent() {
   ]);
   state.body.append(header);
 
-  if (state.currentView === 'list' && ['users', 'categories', 'quizzes', 'questions', 'courses', 'sections', 'resources', 'references'].includes(tab.id)) {
+  if (state.currentView === 'list' && ['users', 'categories', 'quizzes', 'questions', 'courses', 'sections', 'resources', 'references', 'results', 'rankings'].includes(tab.id)) {
     state.body.append(create('div', { class: 'admin-search' }, [
       create('input', {
         type: 'search',
@@ -110,18 +145,227 @@ async function renderTabContent() {
     ]));
   }
 
-  switch (tab.id) {
-    case 'dashboard': await renderDashboard(); break;
-    case 'users': await renderUsers(); break;
-    case 'categories': await renderCategories(); break;
-    case 'quizzes': await renderQuizzes(); break;
-    case 'questions': await renderQuestions(); break;
-    case 'courses': await renderCourses(); break;
-    case 'sections': await renderSections(); break;
-    case 'resources': await renderResources(); break;
-    case 'references': await renderReferences(); break;
-    case 'stats': await renderStats(); break;
+  try {
+    switch (tab.id) {
+      case 'overview': await renderOverview(); break;
+      case 'results': await renderResults(); break;
+      case 'rankings': await renderRankings(); break;
+      case 'settings': await renderSettings(); break;
+      case 'dashboard': await renderDashboard(); break;
+      case 'users': await renderUsers(); break;
+      case 'categories': await renderCategories(); break;
+      case 'quizzes': await renderQuizzes(); break;
+      case 'questions': await renderQuestions(); break;
+      case 'courses': await renderCourses(); break;
+      case 'sections': await renderSections(); break;
+      case 'resources': await renderResources(); break;
+      case 'references': await renderReferences(); break;
+      case 'stats': await renderStats(); break;
+    }
+  } catch (error) {
+    console.error('Admin render error:', error);
+    state.body.append(create('p', { class: 'admin-error', text: error.message }));
   }
+}
+
+async function renderOverview() {
+  const container = create('div', { class: 'admin-dashboard' });
+  try {
+    const res = await adminGetOverview();
+    if (!res.ok) return showError(res.error);
+    const s = res.stats;
+
+    const cards = [
+      { label: 'Étudiants', value: s.students, icon: '👥' },
+      { label: 'Cours publiés', value: `${s.publishedCourses}/${s.courses}`, icon: '📚' },
+      { label: 'Quiz publiés', value: `${s.publishedQuizzes}/${s.quizzes}`, icon: '❓' },
+      { label: 'Tentatives (30 j)', value: s.attempts30, icon: '📝' },
+      { label: 'Score moyen', value: `${s.averageScore}%`, icon: '📊' },
+      { label: 'Taux de réussite', value: `${s.attempts30 ? Math.round((s.passed30 / s.attempts30) * 100) : 0}%`, icon: '✅' }
+    ];
+    container.append(create('div', { class: 'admin-stats-grid' }, cards.map(card => create('article', { class: 'admin-stat-card' }, [
+      create('div', { class: 'admin-stat-card__icon', text: card.icon }),
+      create('div', { class: 'admin-stat-card__value', text: card.value }),
+      create('div', { class: 'admin-stat-card__label', text: card.label })
+    ]))));
+
+    const quick = create('section', { class: 'admin-quick-actions' }, [
+      create('h2', { class: 'admin-section-title', text: 'Actions rapides' }),
+      create('div', { class: 'admin-action-grid' }, [
+        create('button', { class: 'admin-action-btn', onclick: () => switchTab('users') }, [create('span', { class: 'admin-action-btn__icon', text: '👥' }), create('span', { text: 'Gérer les utilisateurs' })]),
+        create('button', { class: 'admin-action-btn', onclick: () => switchTab('quizzes') }, [create('span', { class: 'admin-action-btn__icon', text: '❓' }), create('span', { text: 'Gérer les quiz' })]),
+        create('button', { class: 'admin-action-btn', onclick: () => switchTab('courses') }, [create('span', { class: 'admin-action-btn__icon', text: '📚' }), create('span', { text: 'Gérer les cours' })]),
+        create('button', { class: 'admin-action-btn', onclick: () => switchTab('settings') }, [create('span', { class: 'admin-action-btn__icon', text: '⚙️' }), create('span', { text: 'Règles de gamification' })])
+      ])
+    ]);
+    container.append(quick);
+
+    const columns = create('div', { class: 'admin-columns' }, [
+      create('section', { class: 'admin-panel' }, [
+        create('h2', { class: 'admin-section-title', text: 'Derniers résultats' }),
+        res.recentResults.length
+          ? create('table', { class: 'admin-table' }, [
+              create('thead', {}, create('tr', {}, [
+                create('th', { text: 'Étudiant' }),
+                create('th', { text: 'Quiz' }),
+                create('th', { text: 'Score' }),
+                create('th', { text: 'Date' })
+              ])),
+              create('tbody', {}, res.recentResults.map(item => create('tr', {}, [
+                create('td', {}, [create('strong', { text: item.userName }), create('small', { class: 'admin-muted', text: item.userEmail })]),
+                create('td', { text: item.quizTitle }),
+                create('td', {}, create('span', { class: `admin-badge admin-badge--${item.passed ? 'active' : 'inactive'}` }, `${item.percentage}%`)),
+                create('td', { text: formatDate(item.createdAt) })
+              ])))
+            ])
+          : create('p', { class: 'admin-empty', text: 'Aucun résultat pour le moment.' })
+      ]),
+      create('section', { class: 'admin-panel' }, [
+        create('h2', { class: 'admin-section-title', text: 'Meilleurs apprenants' }),
+        res.topLearners.length
+          ? create('ol', { class: 'admin-ranking-list' }, res.topLearners.map(user => create('li', {}, [
+              create('span', { class: 'admin-ranking-list__name', text: user.name || user.email }),
+              create('span', { class: 'admin-ranking-list__xp', text: `${user.xp || 0} XP` })
+            ])))
+          : create('p', { class: 'admin-empty', text: 'Aucun apprenant.' })
+      ])
+    ]);
+    container.append(columns);
+
+    if (res.activity?.length) {
+      const max = Math.max(...res.activity.map(day => day.attempts), 1);
+      container.append(create('section', { class: 'admin-panel' }, [
+        create('h2', { class: 'admin-section-title', text: 'Tentatives des 30 derniers jours' }),
+        create('div', { class: 'admin-activity' }, res.activity.map(day => create('div', {
+          class: 'admin-activity__bar',
+          title: `${day._id}: ${day.attempts}`,
+          style: { height: `${Math.max(4, Math.round((day.attempts / max) * 100))}%` }
+        })))
+      ]));
+    }
+  } catch (error) {
+    console.error('Overview error:', error);
+    container.append(create('p', { class: 'admin-error', text: error.message }));
+  }
+  state.body.append(container);
+}
+
+async function renderResults() {
+  const res = await adminGetResults({ page: state.page, limit: 20, search: state.searchQuery });
+  if (!res.ok) return showError(res.error);
+  state.totalPages = res.pages;
+
+  renderEntityTable({
+    columns: [
+      { key: 'user', label: 'Étudiant', render: r => create('div', {}, [
+        create('strong', { text: r.userName }),
+        create('small', { class: 'admin-muted', text: r.userEmail })
+      ]) },
+      { key: 'quizTitle', label: 'Quiz', render: r => r.quizTitle },
+      { key: 'score', label: 'Score', render: r => `${r.score}/${r.maxScore}` },
+      { key: 'percentage', label: '%', render: r => create('span', { class: `admin-badge admin-badge--${r.passed ? 'active' : 'inactive'}` }, `${r.percentage}%`) },
+      { key: 'createdAt', label: 'Date', render: r => formatDate(r.createdAt) }
+    ],
+    data: res.results,
+    actions: [
+      { label: 'Détails', class: 'admin-btn--edit', onclick: (r) => showResultModal(r.id) }
+    ],
+    pagination: { page: state.page, total: state.totalPages, onChange: (p) => { state.page = p; renderTabContent(); } }
+  });
+}
+
+async function showResultModal(id) {
+  try {
+    const res = await adminGetResult(id);
+    if (!res.ok) return showToast(res.error, 'error');
+    const result = res.result;
+    const overlay = create('div', { class: 'admin-modal' }, [
+      create('div', { class: 'admin-modal__dialog' }, [
+        create('header', { class: 'admin-modal__header' }, [
+          create('h2', { text: result.quizTitle || 'Résultat' }),
+          create('button', { class: 'admin-modal__close', onclick: () => overlay.remove(), text: '×' })
+        ]),
+        create('div', { class: 'admin-modal__body' }, [
+          create('p', {}, [create('strong', { text: 'Étudiant : ' }), document.createTextNode(`${result.userName} (${result.userEmail})`)]),
+          create('p', { text: `Score : ${result.score}/${result.maxScore ?? result.total ?? 0} — ${result.percentage}% — ${result.passed ? 'réussi' : 'échoué'}` }),
+          create('p', { text: `Temps : ${Math.floor((result.timeTaken || 0) / 60)} min ${(result.timeTaken || 0) % 60} s` }),
+          create('h3', { text: 'Réponses' }),
+          ...(result.answers || []).map((answer, index) => create('div', { class: `admin-answer ${answer.isCorrect ? 'is-correct' : 'is-wrong'}` }, [
+            create('p', {}, [create('strong', { text: `${index + 1}. ${answer.questionText || ''}` })]),
+            create('small', { text: `Réponse : ${(answer.options || [])[answer.selectedIndex] || '—'} — ${answer.isCorrect ? 'correcte' : 'incorrecte'}` }),
+            answer.explanation ? create('p', { class: 'admin-muted', text: answer.explanation }) : null
+          ]))
+        ])
+      ])
+    ]);
+    overlay.addEventListener('click', (event) => { if (event.target === overlay) overlay.remove(); });
+    document.body.append(overlay);
+  } catch (error) {
+    showToast(error.message, 'error');
+  }
+}
+
+async function renderRankings() {
+  const res = await adminGetRankings({ page: state.page, limit: 20, search: state.searchQuery });
+  if (!res.ok) return showError(res.error);
+  state.totalPages = res.pages;
+
+  renderEntityTable({
+    columns: [
+      { key: 'position', label: '#', render: r => `#${r.position}` },
+      { key: 'name', label: 'Utilisateur', render: r => create('div', {}, [
+        create('strong', { text: r.name || '—' }),
+        create('small', { class: 'admin-muted', text: r.email || '' })
+      ]) },
+      { key: 'level', label: 'Niveau', render: r => `Niv. ${r.level || 1}` },
+      { key: 'xp', label: 'XP', render: r => `${r.xp || 0}` },
+      { key: 'courses', label: 'Cours', render: r => r.stats?.coursesCompleted || 0 },
+      { key: 'quizzes', label: 'Quiz', render: r => r.stats?.quizzesCompleted || 0 },
+      { key: 'avg', label: 'Moyenne', render: r => `${r.averageQuizPercentage || 0}%` }
+    ],
+    data: res.rankings,
+    pagination: { page: state.page, total: state.totalPages, onChange: (p) => { state.page = p; renderTabContent(); } }
+  });
+}
+
+async function renderSettings() {
+  const res = await adminGetGamificationSettings();
+  if (!res.ok) return showError(res.error);
+  const settings = res.settings;
+
+  const fields = [
+    { key: 'courseComplete', label: 'XP — cours terminé' },
+    { key: 'quizComplete', label: 'XP — quiz terminé' },
+    { key: 'correctAnswer', label: 'XP — bonne réponse' },
+    { key: 'perfectQuizBonus', label: 'XP — bonus quiz parfait' },
+    { key: 'passingScore', label: 'Score de réussite (%)' }
+  ];
+
+  const form = create('form', { class: 'admin-form' }, [
+    create('div', { class: 'admin-form__header' }, [create('h2', { text: 'Règles de gamification' })]),
+    ...fields.map(field => create('div', { class: 'admin-form__field' }, [
+      create('label', { class: 'admin-form__label', text: field.label }),
+      create('input', { type: 'number', name: field.key, class: 'admin-form__input', min: 0, value: settings[field.key] })
+    ])),
+    create('div', { class: 'admin-form__actions' }, [
+      create('button', { type: 'submit', class: 'button button--primary' }, 'Enregistrer')
+    ])
+  ]);
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = {};
+    for (const field of fields) data[field.key] = Number(new FormData(form).get(field.key)) || 0;
+    try {
+      const updated = await adminUpdateGamificationSettings(data);
+      if (updated.ok) showToast(t('admin.toast.saved'));
+      else showToast(updated.error, 'error');
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  });
+
+  state.body.append(create('section', { class: 'admin-panel admin-panel--form' }, [form]));
 }
 
 async function renderDashboard() {
@@ -194,6 +438,8 @@ async function renderUsers() {
       ])},
       { key: 'email', label: t('admin.users.email'), render: u => u.email },
       { key: 'isAdmin', label: t('admin.users.role'), render: u => create('span', { class: `admin-badge admin-badge--${u.isAdmin ? 'admin' : 'user'}` }, u.isAdmin ? t('admin.users.admin') : t('admin.users.user')) },
+      { key: 'xp', label: 'XP', render: u => `${u.xp || 0} (Niv. ${u.level || 1})` },
+      { key: 'suspended', label: 'Statut', render: u => create('span', { class: `admin-badge admin-badge--${u.suspended ? 'inactive' : 'active'}` }, u.suspended ? 'Suspendu' : 'Actif') },
       { key: 'lang', label: t('admin.users.lang'), render: u => u.lang },
       { key: 'createdAt', label: t('admin.users.created'), render: u => formatDate(u.createdAt) },
       { key: 'lastActive', label: t('admin.users.lastActive'), render: u => formatDate(u.lastActive) }
@@ -201,7 +447,13 @@ async function renderUsers() {
     data: res.users,
     actions: [
       { label: t('admin.actions.edit'), class: 'admin-btn--edit', onclick: (u) => showEditUser(u) },
-      { label: t('admin.actions.delete'), class: 'admin-btn--delete', onclick: (u) => confirmDelete('users', u.id, u.name) }
+      { label: (u) => (u.suspended ? 'Réactiver' : 'Suspendre'), class: 'admin-btn--delete', onclick: async (u) => {
+        try {
+          const result = await adminUpdateUserStatus(u.id, !u.suspended);
+          if (result.ok) { showToast('Statut mis à jour.'); await renderTabContent(); }
+          else showToast(result.error, 'error');
+        } catch (error) { showToast(error.message, 'error'); }
+      } }
     ],
     pagination: { page: state.page, total: state.totalPages, onChange: (p) => { state.page = p; renderTabContent(); } }
   });
@@ -236,24 +488,51 @@ async function renderQuizzes() {
     columns: [
       { key: 'slug', label: t('admin.quizzes.slug'), render: q => create('code', { text: q.slug }) },
       { key: 'title', label: t('admin.quizzes.title'), render: q => q.title?.fr || q.title },
-      { key: 'category', label: t('admin.quizzes.category'), render: q => q.category?.title?.fr || '—' },
-      { key: 'difficulty', label: t('admin.quizzes.difficulty'), render: q => create('span', { class: `admin-badge admin-badge--${q.difficulty}` }, t(`admin.difficulty.${q.difficulty}`) || q.difficulty) },
-      { key: 'timeLimit', label: t('admin.quizzes.timeLimit'), render: q => q.timeLimit ? `${q.timeLimit} min` : '—' },
+      { key: 'category', label: t('admin.quizzes.category'), render: q => q.category?.title?.fr || q.category?.name?.fr || '—' },
+      { key: 'course', label: 'Cours', render: q => q.course?.title?.fr || '—' },
+      { key: 'difficulty', label: t('admin.quizzes.difficulty'), render: q => create('span', { class: `admin-badge admin-badge--${q.difficulty}` }, q.difficulty || '—') },
+      { key: 'questions', label: 'Questions', render: q => `${q.questionCount || 0} / ${q.totalPoints || 0} pts` },
+      { key: 'timeLimit', label: t('admin.quizzes.timeLimit'), render: q => (q.timeLimitMinutes || q.timeLimit) ? `${q.timeLimitMinutes || q.timeLimit} min` : '—' },
       { key: 'isActive', label: t('admin.quizzes.active'), render: q => create('span', { class: `admin-badge admin-badge--${q.isActive ? 'active' : 'inactive'}` }, q.isActive ? t('common.yes') : t('common.no')) }
     ],
     data: res.quizzes,
     actions: [
       { label: t('admin.actions.edit'), class: 'admin-btn--edit', onclick: (q) => showEditQuiz(q) },
-      { label: t('admin.actions.questions'), class: 'admin-btn--questions', onclick: (q) => { state.currentEntity = 'questions'; state.currentEntityId = q.id; switchTab('questions'); } },
+      { label: t('admin.actions.questions'), class: 'admin-btn--questions', onclick: async (q) => { await switchTab('questions'); state.currentEntity = 'questions'; state.currentEntityId = q.id; await renderTabContent(); } },
       { label: t('admin.actions.delete'), class: 'admin-btn--delete', onclick: (q) => confirmDelete('quizzes', q.id, q.title?.fr) }
     ],
     pagination: { page: state.page, total: state.totalPages, onChange: (p) => { state.page = p; renderTabContent(); } }
   });
 }
 
+async function renderContextPicker({ label, items, placeholder }) {
+  const wrap = create('div', { class: 'admin-panel' }, [
+    create('label', { class: 'admin-form__label', text: label }),
+    create('select', {
+      class: 'admin-form__input',
+      onchange: (event) => {
+        state.currentEntityId = event.target.value || null;
+        renderTabContent();
+      }
+    }, [
+      create('option', { value: '', text: placeholder }),
+      ...items.map(item => create('option', {
+        value: item.id,
+        text: item.title?.fr || item.title || item.slug
+      }))
+    ])
+  ]);
+  state.body.append(wrap);
+}
+
 async function renderQuestions() {
   if (!state.currentEntityId) {
-    state.body.append(create('p', { class: 'admin-empty', text: t('admin.questions.selectQuiz') }));
+    const res = await adminGetQuizzes({ limit: 100 });
+    await renderContextPicker({
+      label: 'Quiz',
+      placeholder: 'Sélectionnez un quiz pour afficher ses questions…',
+      items: res.ok ? res.quizzes : []
+    });
     return;
   }
   
@@ -290,7 +569,7 @@ async function renderCourses() {
     data: res.courses,
     actions: [
       { label: t('admin.actions.edit'), class: 'admin-btn--edit', onclick: (c) => showEditCourse(c) },
-      { label: t('admin.actions.sections'), class: 'admin-btn--sections', onclick: (c) => { state.currentEntity = 'sections'; state.currentEntityId = c.id; switchTab('sections'); } },
+      { label: t('admin.actions.sections'), class: 'admin-btn--sections', onclick: async (c) => { await switchTab('sections'); state.currentEntity = 'sections'; state.currentEntityId = c.id; await renderTabContent(); } },
       { label: t('admin.actions.delete'), class: 'admin-btn--delete', onclick: (c) => confirmDelete('courses', c.id, c.title?.fr) }
     ]
   });
@@ -298,7 +577,12 @@ async function renderCourses() {
 
 async function renderSections() {
   if (!state.currentEntityId) {
-    state.body.append(create('p', { class: 'admin-empty', text: t('admin.sections.selectCourse') }));
+    const res = await adminGetCourses();
+    await renderContextPicker({
+      label: 'Cours',
+      placeholder: 'Sélectionnez un cours pour afficher ses sections…',
+      items: res.ok ? res.courses : []
+    });
     return;
   }
   
@@ -316,7 +600,7 @@ async function renderSections() {
     data: res.sections,
     actions: [
       { label: t('admin.actions.edit'), class: 'admin-btn--edit', onclick: (s) => showEditSection(s) },
-      { label: t('admin.actions.resources'), class: 'admin-btn--resources', onclick: (s) => { state.currentEntity = 'resources'; state.currentEntityId = s.id; switchTab('resources'); } },
+      { label: t('admin.actions.resources'), class: 'admin-btn--resources', onclick: async (s) => { await switchTab('resources'); state.currentEntity = 'resources'; state.currentEntityId = s.id; await renderTabContent(); } },
       { label: t('admin.actions.delete'), class: 'admin-btn--delete', onclick: (s) => confirmDelete('sections', s.id, s.title?.fr) }
     ]
   });
@@ -340,7 +624,7 @@ async function renderResources() {
     data: res.resources,
     actions: [
       { label: t('admin.actions.edit'), class: 'admin-btn--edit', onclick: (r) => showEditResource(r) },
-      { label: t('admin.actions.references'), class: 'admin-btn--references', onclick: (r) => { state.currentEntity = 'references'; state.currentEntityId = r.id; switchTab('references'); } },
+      { label: t('admin.actions.references'), class: 'admin-btn--references', onclick: async (r) => { await switchTab('references'); state.currentEntity = 'references'; state.currentEntityId = r.id; await renderTabContent(); } },
       { label: t('admin.actions.delete'), class: 'admin-btn--delete', onclick: (r) => confirmDelete('resources', r.id, r.title?.fr) }
     ],
     pagination: res.pages ? { page: state.page, total: state.totalPages, onChange: (p) => { state.page = p; renderTabContent(); } } : null
@@ -349,7 +633,12 @@ async function renderResources() {
 
 async function renderReferences() {
   if (!state.currentEntityId) {
-    state.body.append(create('p', { class: 'admin-empty', text: t('admin.references.selectResource') }));
+    const res = await adminGetResources({ limit: 100 });
+    await renderContextPicker({
+      label: 'Ressource',
+      placeholder: 'Sélectionnez une ressource pour afficher ses références…',
+      items: res.ok ? res.resources : []
+    });
     return;
   }
   
@@ -456,7 +745,8 @@ function createStatCard(label, value, icon) {
 function renderEntityTable({ columns, data, actions, pagination }) {
   if (!data.length) {
     state.body.append(create('p', { class: 'admin-empty', text: t('admin.empty') }));
-    if (pagination) state.body.append(renderPagination(pagination));
+    const paginationEl = pagination ? renderPagination(pagination) : null;
+  if (paginationEl) state.body.append(paginationEl);
     return;
   }
   
@@ -472,7 +762,7 @@ function renderEntityTable({ columns, data, actions, pagination }) {
           actions.map(a => create('button', { 
             class: `admin-btn ${a.class}`, 
             onclick: () => a.onclick(item),
-            text: a.label 
+            text: typeof a.label === 'function' ? a.label(item) : a.label
           }))
         ) : null
       ])))
@@ -480,7 +770,8 @@ function renderEntityTable({ columns, data, actions, pagination }) {
   ]);
   
   state.body.append(table);
-  if (pagination) state.body.append(renderPagination(pagination));
+  const paginationEl = pagination ? renderPagination(pagination) : null;
+  if (paginationEl) state.body.append(paginationEl);
 }
 
 function renderPagination({ page, total, onChange }) {
@@ -492,10 +783,248 @@ function renderPagination({ page, total, onChange }) {
   ]);
 }
 
+function slugify(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'cours';
+}
+
+function openCourseImport() {
+  if (document.querySelector('.admin-import-modal')) return;
+
+  let mode = 'file';
+
+  const titleInput = create('input', {
+    type: 'text', class: 'admin-form__input', name: 'title',
+    placeholder: 'Ex. : Introduction aux réseaux'
+  });
+  const descInput = create('textarea', {
+    class: 'admin-form__input', name: 'description',
+    placeholder: 'Courte description du cours (optionnel)'
+  });
+  const fileInput = create('input', {
+    type: 'file', class: 'admin-import__file', name: 'file',
+    accept: '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.zip,application/pdf,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip'
+  });
+  const fileName = create('p', { class: 'admin-import__filename', text: 'Aucun fichier sélectionné (PDF, DOCX, PPTX, TXT, MD, ZIP — 25 Mo max).' });
+  const urlInput = create('input', {
+    type: 'url', class: 'admin-form__input', name: 'url',
+    placeholder: 'https://exemple.com/cours-en-ligne'
+  });
+  const errorEl = create('p', { class: 'admin-import__error', role: 'alert' });
+  errorEl.hidden = true;
+
+  const setError = (message = '') => {
+    errorEl.textContent = message;
+    errorEl.hidden = !message;
+  };
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    if (!file) {
+      fileName.textContent = 'Aucun fichier sélectionné (PDF, DOCX, PPTX, TXT, MD, ZIP — 25 Mo max).';
+      return;
+    }
+    fileName.textContent = `${file.name} · ${(file.size / 1024 / 1024).toFixed(1)} Mo`;
+    if (!titleInput.value.trim()) titleInput.value = file.name.replace(/\.[^.]+$/, '');
+  });
+
+  const filePanel = create('div', { class: 'admin-import__panel' }, [
+    create('label', { class: 'admin-import__drop' }, [
+      create('span', { class: 'admin-import__drop-icon', text: '⇪' }),
+      create('strong', { text: 'Choisir un fichier sur cet ordinateur' }),
+      create('span', { class: 'admin-import__hint', text: 'Le fichier sera stocké dans Supabase et rattaché au cours.' }),
+      fileInput
+    ]),
+    fileName
+  ]);
+
+  const urlPanel = create('div', { class: 'admin-import__panel' }, [
+    create('label', { class: 'admin-form__label', text: 'Lien du cours sur un autre site' }),
+    urlInput,
+    create('p', { class: 'admin-form__help', text: 'Le cours apparaîtra dans la liste avec un lien qui ouvre le site source.' })
+  ]);
+  urlPanel.hidden = true;
+
+  const fileTab = create('button', { type: 'button', class: 'admin-import__tab is-active', onclick: () => setMode('file') }, [
+    create('span', { text: '💻' }),
+    create('span', { text: 'Depuis mon ordinateur' })
+  ]);
+  const urlTab = create('button', { type: 'button', class: 'admin-import__tab', onclick: () => setMode('url') }, [
+    create('span', { text: '🌐' }),
+    create('span', { text: 'Depuis un autre site' })
+  ]);
+
+  function setMode(next) {
+    mode = next;
+    const isFile = mode === 'file';
+    fileTab.classList.toggle('is-active', isFile);
+    urlTab.classList.toggle('is-active', !isFile);
+    filePanel.hidden = !isFile;
+    urlPanel.hidden = isFile;
+    setError('');
+  }
+
+  const submitBtn = create('button', { type: 'submit', class: 'button button--primary' }, 'Importer le cours');
+  const overlay = create('div', { class: 'admin-modal admin-import-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Importer un cours' });
+
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    overlay.remove();
+  };
+  const onKey = (event) => {
+    if (event.key === 'Escape') close();
+  };
+  document.addEventListener('keydown', onKey);
+
+  const form = create('form', {
+    class: 'admin-import__form',
+    onsubmit: async (event) => {
+      event.preventDefault();
+      setError('');
+
+      const url = urlInput.value.trim();
+      const file = fileInput.files?.[0];
+      if (mode === 'file' && !file) return setError('Choisissez un fichier à importer.');
+      if (mode === 'url' && !url) return setError('Indiquez le lien du cours.');
+
+      if (mode === 'url') {
+        try {
+          const parsed = new URL(url);
+          if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('protocol');
+        } catch (_) {
+          return setError('Le lien doit commencer par http:// ou https://.');
+        }
+      }
+
+      if (mode === 'file' && file.size > 25 * 1024 * 1024) {
+        return setError('Le fichier dépasse la limite de 25 Mo.');
+      }
+
+      const fallbackTitle = mode === 'file'
+        ? file.name.replace(/\.[^.]+$/, '')
+        : (() => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return 'Cours importé'; } })();
+      const title = titleInput.value.trim() || fallbackTitle;
+      const description = descInput.value.trim();
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = mode === 'file' ? 'Envoi du fichier…' : 'Import en cours…';
+
+      let course = null;
+      try {
+        let resourceUrl = url;
+        let storedName = '';
+
+        if (mode === 'file') {
+          const uploaded = await uploadFile(file, { kind: 'resource' });
+          resourceUrl = uploaded?.file?.url;
+          storedName = uploaded?.file?.name || file.name;
+          if (!resourceUrl) throw new Error('Le fichier n’a pas pu être envoyé.');
+        }
+
+        const baseSlug = slugify(title);
+        const unique = `${baseSlug}-${Date.now().toString(36).slice(-6)}`;
+
+        const courseRes = await adminCreateCourse({
+          slug: unique,
+          title: { fr: title },
+          description: { fr: description },
+          category: 'import',
+          difficulty: 'beginner',
+          tags: ['import', mode === 'file' ? 'fichier' : 'site web'],
+          status: 'published',
+          isPublished: true
+        });
+        if (!courseRes?.ok || !courseRes.course?.id) {
+          throw new Error(courseRes?.error || 'La création du cours a échoué.');
+        }
+        course = courseRes.course;
+
+        const sectionRes = await adminCreateSection({
+          courseId: course.id,
+          slug: `${unique}-contenu`,
+          title: { fr: 'Contenu du cours' },
+          description: { fr: '' },
+          order: 0,
+          isPublished: true
+        });
+        if (!sectionRes?.ok || !sectionRes.section?.id) {
+          throw new Error(sectionRes?.error || 'La création de la section a échoué.');
+        }
+
+        const resourceRes = await adminCreateResource({
+          sectionId: sectionRes.section.id,
+          slug: `${unique}-support`,
+          title: { fr: title },
+          description: { fr: description },
+          type: 'lesson',
+          content: {
+            url: resourceUrl,
+            source: mode === 'file' ? 'upload' : 'external',
+            fileName: storedName,
+            importedAt: new Date().toISOString()
+          },
+          order: 0,
+          isPublished: true
+        });
+        if (!resourceRes?.ok) {
+          throw new Error(resourceRes?.error || 'Le rattachement du contenu a échoué.');
+        }
+
+        close();
+        showToast('Cours importé et publié.');
+        await switchTab('courses');
+        await renderTabContent();
+      } catch (error) {
+        if (course?.id) await adminDeleteCourse(course.id).catch(() => {});
+        setError(error.message || 'Import impossible. Réessayez.');
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Importer le cours';
+      }
+    }
+  }, [
+    create('div', { class: 'admin-import__tabs' }, [fileTab, urlTab]),
+    create('div', { class: 'admin-form__field' }, [
+      create('label', { class: 'admin-form__label', text: 'Titre du cours' }),
+      titleInput
+    ]),
+    create('div', { class: 'admin-form__field' }, [
+      create('label', { class: 'admin-form__label', text: 'Description (optionnel)' }),
+      descInput
+    ]),
+    filePanel,
+    urlPanel,
+    errorEl,
+    create('div', { class: 'admin-modal__actions' }, [
+      create('button', { type: 'button', class: 'button button--ghost', onclick: close }, 'Annuler'),
+      submitBtn
+    ])
+  ]);
+
+  overlay.append(create('div', { class: 'admin-modal__dialog admin-import' }, [
+    create('header', { class: 'admin-modal__header' }, [
+      create('h2', { text: 'Importer un cours' }),
+      create('button', { type: 'button', class: 'admin-modal__close', 'aria-label': 'Fermer', onclick: close, text: '×' })
+    ]),
+    create('div', { class: 'admin-modal__body' }, [form])
+  ]));
+
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay) close();
+  });
+
+  document.body.append(overlay);
+  window.setTimeout(() => titleInput.focus(), 60);
+}
+
 function showCreateForm(entityType) {
   state.currentView = 'create';
   state.currentEntity = entityType;
-  state.currentEntityId = null;
+  if (entityType !== 'questions') state.currentEntityId = null;
   renderForm(entityType);
 }
 
@@ -508,7 +1037,7 @@ function showEditSection(section) { state.currentView = 'edit'; state.currentEnt
 function showEditResource(resource) { state.currentView = 'edit'; state.currentEntity = 'resources'; state.currentEntityId = resource.id; renderForm('resources', resource); }
 function showEditReference(ref) { state.currentView = 'edit'; state.currentEntity = 'references'; state.currentEntityId = ref.id; renderForm('references', ref); }
 
-function renderForm(entityType, data = null) {
+async function renderForm(entityType, data = null) {
   const isEdit = !!data;
   const formConfig = getFormConfig(entityType, data);
   
@@ -524,6 +1053,60 @@ function renderForm(entityType, data = null) {
   ]);
   
   state.body.append(form);
+  await hydrateFormSelects(entityType, form);
+}
+
+function fillSelect(form, name, options, multiple = false) {
+  const select = form.querySelector(`select[name="${name}"]`);
+  if (!select) return;
+  const selected = new Set(multiple
+    ? Array.from(select.selectedOptions || []).map(option => option.value)
+    : select.value ? [select.value] : []);
+  select.replaceChildren(...options.map(option => create('option', {
+    value: option.value,
+    selected: selected.has(String(option.value)),
+    text: option.label
+  })));
+}
+
+async function hydrateFormSelects(entityType, form) {
+  try {
+    if (entityType === 'quizzes') {
+      const [categories, courses] = await Promise.all([adminGetCategories(), adminGetCourses()]);
+      if (categories.ok) {
+        fillSelect(form, 'categoryId', categories.categories.map(category => ({
+          value: category.id,
+          label: category.title?.fr || category.name?.fr || category.slug
+        })));
+      }
+      if (courses.ok) {
+        fillSelect(form, 'courseId', [{ value: '', label: '— Aucun cours —' }, ...courses.courses.map(course => ({
+          value: course.id,
+          label: course.title?.fr || course.slug
+        }))]);
+      }
+    } else if (entityType === 'sections') {
+      const [courses, quizzes] = await Promise.all([adminGetCourses(), adminGetQuizzes({ limit: 100 })]);
+      if (courses.ok) {
+        fillSelect(form, 'courseId', courses.courses.map(course => ({ value: course.id, label: course.title?.fr || course.slug })));
+      }
+      if (quizzes.ok) {
+        fillSelect(form, 'quizIds', quizzes.quizzes.map(quiz => ({ value: quiz.id, label: quiz.title?.fr || quiz.slug })), true);
+      }
+    } else if (entityType === 'resources') {
+      const sections = await adminGetSections({});
+      if (sections.ok) {
+        fillSelect(form, 'sectionId', sections.sections.map(section => ({ value: section.id, label: section.title?.fr || section.slug })));
+      }
+    } else if (entityType === 'references') {
+      const resources = await adminGetResources({ limit: 100 });
+      if (resources.ok) {
+        fillSelect(form, 'resourceId', resources.resources.map(resource => ({ value: resource.id, label: resource.title?.fr || resource.slug })));
+      }
+    }
+  } catch (error) {
+    console.error('Form options error:', error);
+  }
 }
 
 function getFormConfig(entityType, data) {
@@ -533,7 +1116,9 @@ function getFormConfig(entityType, data) {
       fields: [
         { name: 'name', label: t('admin.users.name'), type: 'text', required: true },
         { name: 'email', label: t('admin.users.email'), type: 'email', required: true },
+        { name: 'password', label: 'Mot de passe', type: 'password', required: !isEdit, help: isEdit ? 'Laisser vide pour conserver le mot de passe actuel.' : '8 caractères minimum.' },
         { name: 'isAdmin', label: t('admin.users.isAdmin'), type: 'checkbox' },
+        { name: 'suspended', label: 'Compte suspendu', type: 'checkbox' },
         { name: 'lang', label: t('admin.users.lang'), type: 'select', options: [{ value: 'fr', label: 'Français' }, { value: 'ar', label: 'العربية' }] }
       ]
     },
@@ -551,25 +1136,36 @@ function getFormConfig(entityType, data) {
     },
     quizzes: {
       fields: [
-        { name: 'categoryId', label: t('admin.quizzes.category'), type: 'select', required: true, options: [] },
+        { name: 'categoryId', label: t('admin.quizzes.category'), type: 'select', options: [] },
+        { name: 'courseId', label: 'Cours associé', type: 'select', options: [] },
         { name: 'slug', label: t('admin.quizzes.slug'), type: 'text', required: true, disabled: isEdit },
         { name: 'title.fr', label: t('admin.quizzes.titleFr'), type: 'text', required: true },
         { name: 'title.ar', label: t('admin.quizzes.titleAr'), type: 'text' },
         { name: 'description.fr', label: t('admin.quizzes.descFr'), type: 'textarea' },
         { name: 'description.ar', label: t('admin.quizzes.descAr'), type: 'textarea' },
-        { name: 'difficulty', label: t('admin.quizzes.difficulty'), type: 'select', required: true, options: ['facile', 'moyen', 'difficile'].map(v => ({ value: v, label: t(`admin.difficulty.${v}`) || v })) },
-        { name: 'timeLimit', label: t('admin.quizzes.timeLimit'), type: 'number', placeholder: '0 = pas de limite' },
+        { name: 'difficulty', label: t('admin.quizzes.difficulty'), type: 'select', required: true, options: [
+          { value: 'beginner', label: 'Débutant' },
+          { value: 'intermediate', label: 'Intermédiaire' },
+          { value: 'advanced', label: 'Avancé' }
+        ] },
+        { name: 'timeLimitMinutes', label: 'Limite de temps (minutes)', type: 'number', placeholder: '0 = pas de limite' },
         { name: 'passingScore', label: t('admin.quizzes.passingScore'), type: 'number', value: 50 },
         { name: 'order', label: t('admin.quizzes.order'), type: 'number', value: 0 },
-        { name: 'isActive', label: t('admin.quizzes.isActive'), type: 'checkbox', checked: true }
+        { name: 'status', label: 'Statut', type: 'select', options: [{ value: 'published', label: 'Publié' }, { value: 'draft', label: 'Brouillon' }] }
       ]
     },
     questions: {
       fields: [
         { name: 'text.fr', label: t('admin.questions.textFr'), type: 'textarea', required: true },
         { name: 'text.ar', label: t('admin.questions.textAr'), type: 'textarea' },
-        { name: 'type', label: t('admin.questions.type'), type: 'select', required: true, options: ['qcm', 'vrai_faux', 'ordre', 'correspondance'].map(v => ({ value: v, label: t(`admin.questionType.${v}`) || v })) },
-        { name: 'options', label: t('admin.questions.options'), type: 'json', required: true, help: t('admin.questions.optionsHelp') },
+        { name: 'type', label: t('admin.questions.type'), type: 'select', required: true, options: [
+          { value: 'single', label: 'Choix unique' },
+          { value: 'qcm', label: 'QCM' },
+          { value: 'vrai_faux', label: 'Vrai / Faux' },
+          { value: 'ordre', label: 'Ordre' },
+          { value: 'correspondance', label: 'Correspondance' }
+        ] },
+        { name: 'options', label: t('admin.questions.options'), type: 'json', required: true, help: 'Tableau JSON, ex: [{"text":{"fr":"Le CPU","ar":""},"isCorrect":true}]' },
         { name: 'explanation.fr', label: t('admin.questions.explanationFr'), type: 'textarea' },
         { name: 'explanation.ar', label: t('admin.questions.explanationAr'), type: 'textarea' },
         { name: 'order', label: t('admin.questions.order'), type: 'number', value: 0 },
@@ -584,9 +1180,17 @@ function getFormConfig(entityType, data) {
         { name: 'title.ar', label: t('admin.courses.titleAr'), type: 'text' },
         { name: 'description.fr', label: t('admin.courses.descFr'), type: 'textarea' },
         { name: 'description.ar', label: t('admin.courses.descAr'), type: 'textarea' },
-        { name: 'thumbnail', label: t('admin.courses.thumbnail'), type: 'text', placeholder: 'https://...' },
+        { name: 'imageUrl', label: 'Image (URL)', type: 'text', placeholder: 'https://...' },
+        { name: 'category', label: 'Catégorie', type: 'text', value: 'informatique' },
+        { name: 'difficulty', label: 'Niveau', type: 'select', options: [
+          { value: 'beginner', label: 'Débutant' },
+          { value: 'intermediate', label: 'Intermédiaire' },
+          { value: 'advanced', label: 'Avancé' }
+        ] },
+        { name: 'estimatedHours', label: 'Durée estimée (heures)', type: 'number', value: 0 },
+        { name: 'tags', label: 'Tags', type: 'text', placeholder: 'hardware, binaire, images' },
         { name: 'order', label: t('admin.courses.order'), type: 'number', value: 0 },
-        { name: 'isPublished', label: t('admin.courses.isPublished'), type: 'checkbox', checked: true }
+        { name: 'status', label: 'Statut', type: 'select', options: [{ value: 'published', label: 'Publié' }, { value: 'draft', label: 'Brouillon' }] }
       ]
     },
     sections: {
@@ -703,22 +1307,36 @@ async function handleFormSubmit(e, entityType, isEdit) {
   
   for (const [key, value] of formData.entries()) {
     if (key.endsWith('[]')) continue;
-    if (key === 'options' || key === 'content' || key === 'quizIds' || key === 'tags') {
+    if (key === 'quizIds') continue;
+    if (key === 'options' || key === 'content' || key === 'tags') {
       try {
         data[key] = key === 'tags' ? value.split(',').map(t => t.trim()).filter(Boolean) : JSON.parse(value);
       } catch {
         data[key] = key === 'tags' ? value.split(',').map(t => t.trim()).filter(Boolean) : [];
       }
-    } else if (key === 'isAdmin' || key === 'isActive' || key === 'isPublished') {
+    } else if (key === 'isAdmin' || key === 'isActive' || key === 'isPublished' || key === 'suspended') {
       data[key] = formData.get(key) === 'on';
+    } else if (key === 'password' && isEdit && !value) {
+
     } else {
       setNestedValue(data, key, value);
     }
   }
 
-  ['isAdmin', 'isActive', 'isPublished'].forEach(k => {
-    if (!(k in data) && !formData.has(k)) data[k] = false;
+  if (formData.has('quizIds')) data.quizIds = formData.getAll('quizIds');
+
+  ['isAdmin', 'isActive', 'isPublished', 'suspended'].forEach(k => {
+
+
+
+    const field = e.target.querySelector(`[name="${k}"]`);
+    if (!(k in data) && field && field.type === 'checkbox') data[k] = field.checked;
   });
+
+  if (entityType === 'users' && !isEdit && !data.password) {
+    showToast('Le mot de passe est requis pour créer un compte.', 'error');
+    return;
+  }
   
   try {
     let result;
@@ -829,10 +1447,8 @@ export async function initAdminDashboard(root) {
   root.classList.add('lab-frame--mounted', 'lab-frame--admin');
   root.dataset.moduleState = 'mounted';
 
-  const { isAuthenticated, getStoredAuth } = await import('./auth.js');
-  const { user } = getStoredAuth();
-  
-  if (!isAuthenticated() || !user?.isAdmin) {
+  const auth = await authMe().catch(() => null);
+  if (!auth?.ok || !auth.user?.isAdmin) {
     state.body.innerHTML = `<p class="admin-error">${t('admin.accessDenied')}</p>`;
     return { root, destroy: destroyAdminDashboard };
   }
@@ -861,7 +1477,7 @@ function destroyAdminDashboard() {
   state = {
     root: null,
     body: null,
-    currentTab: 'dashboard',
+    currentTab: 'overview',
     currentView: 'list',
     currentEntity: null,
     currentEntityId: null,

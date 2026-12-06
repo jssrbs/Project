@@ -1,53 +1,212 @@
 const express = require('express');
+const bcrypt = require('bcrypt');
 const { getDatabase } = require('../db');
 const { authMiddleware, adminMiddleware } = require('../middleware/auth');
-const { ObjectId } = require('mongodb');
+const { getGamificationSettings, saveGamificationSettings } = require('../lib/gamification');
+const {
+  textOf,
+  toUser,
+  toCategory,
+  toCourse,
+  toQuiz,
+  toQuestion,
+  toSection,
+  toResource,
+  toReference,
+  toQuizResult,
+  toProgress,
+  toAchievement
+} = require('../lib/mappers');
 
 const router = express.Router();
+const adminAuth = [authMiddleware, adminMiddleware];
 
 function errorJson(res, status, code, message) {
   return res.status(status).json({ ok: false, code, error: message });
 }
 
-function toObjectId(id) {
-  try { return new ObjectId(id); } catch { return null; }
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function isUuid(value) {
+  return typeof value === 'string' && UUID_RE.test(value);
 }
 
-function sanitizeDoc(doc) {
-  if (!doc) return null;
-  const { _id, ...rest } = doc;
-  return { id: _id.toString(), ...rest };
+function mergeLocale(current, incoming, fallback = { fr: '', ar: '' }) {
+  const base = current && typeof current === 'object' ? current : fallback;
+  const next = { ...base };
+  if (incoming && typeof incoming === 'object') {
+    if (incoming.fr !== undefined) next.fr = incoming.fr;
+    if (incoming.ar !== undefined) next.ar = incoming.ar;
+  }
+  return next;
 }
 
-function sanitizeUser(doc) {
-  if (!doc) return null;
-  const { passwordHash, _id, ...rest } = doc;
-  return { id: _id.toString(), ...rest, isAdmin: doc.isAdmin || false };
+function escapeLike(value) {
+  return String(value).replace(/[(),%]/g, ' ').trim();
 }
 
-const adminAuth = [authMiddleware, adminMiddleware];
+async function countAdmins(db, excludeId) {
+  let query = db.from('users').select('id', { count: 'exact', head: true }).eq('role', 'admin').neq('suspended', true);
+  if (excludeId) query = query.neq('id', excludeId);
+  const { count, error } = await query;
+  if (error) throw error;
+  return count || 0;
+}
+
+async function isLastAdmin(db, targetId) {
+  return (await countAdmins(db, targetId)) === 0;
+}
+
+const QUESTION_TYPES = new Set(['single', 'qcm', 'vrai_faux', 'true_false', 'multiple', 'ordre', 'correspondance']);
+
+function normalizeOptions(options, correctAnswer) {
+  const list = Array.isArray(options) ? options : [];
+  const selectedIndex = Number.isInteger(Number(correctAnswer)) ? Number(correctAnswer) : -1;
+  return list.map((option, index) => {
+    if (typeof option === 'string') return { text: { fr: option, ar: '' }, isCorrect: index === selectedIndex };
+    return {
+      text: {
+        fr: option?.text?.fr ?? (typeof option?.text === 'string' ? option.text : '') ?? '',
+        ar: option?.text?.ar ?? ''
+      },
+      isCorrect: option?.isCorrect === true || (selectedIndex >= 0 && index === selectedIndex)
+    };
+  });
+}
+
+async function recalculateQuizTotals(db, quizId) {
+  const { data, error } = await db.from('questions').select('points').eq('quiz_id', quizId);
+  if (error) throw error;
+  const totalPoints = (data || []).reduce((sum, question) => sum + (Number(question.points) || 1), 0);
+  await db
+    .from('quizzes')
+    .update({ total_points: totalPoints, updated_at: new Date().toISOString() })
+    .eq('id', quizId);
+}
+
+
+
+
 
 router.get('/users', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { page = 1, limit = 20, search } = req.query;
-    const filter = {};
+    const { page = 1, limit = 20, search, status } = req.query;
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+    const from = (pageNum - 1) * limitNum;
+
+    let query = db.from('users').select('*', { count: 'exact' });
     if (search) {
-      filter.$or = [
-        { email: { $regex: search, $options: 'i' } },
-        { name: { $regex: search, $options: 'i' } }
-      ];
+      const q = escapeLike(search);
+      if (q) query = query.or(`email.ilike.%${q}%,name.ilike.%${q}%`);
     }
-    const skip = (Number(page) - 1) * Number(limit);
-    const [users, total] = await Promise.all([
-      db.collection('users').find(filter, { projection: { passwordHash: 0 } })
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(Number(limit))
-        .toArray(),
-      db.collection('users').countDocuments(filter)
+    if (status === 'suspended') query = query.eq('suspended', true);
+    if (status === 'active') query = query.eq('suspended', false);
+
+    const { data, count, error } = await query
+      .order('created_at', { ascending: false })
+      .range(from, from + limitNum - 1);
+    if (error) throw error;
+
+    const total = count || 0;
+    res.json({
+      ok: true,
+      users: (data || []).map(toUser),
+      total,
+      page: pageNum,
+      pages: Math.max(1, Math.ceil(total / limitNum))
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/users', adminAuth, async (req, res, next) => {
+  try {
+    const db = getDatabase();
+    const { email, password, name, isAdmin, role, lang } = req.body || {};
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!normalizedEmail || !password || String(password).length < 8 || !name) {
+      return errorJson(res, 400, 'VALIDATION_ERROR', 'Email, nom et mot de passe (8 caractères minimum) sont requis.');
+    }
+    const { data: existing } = await db.from('users').select('id').eq('email', normalizedEmail).maybeSingle();
+    if (existing) return errorJson(res, 409, 'DUPLICATE', 'Cet email est déjà utilisé.');
+
+    const passwordHash = await bcrypt.hash(String(password), 12);
+    const isAdminUser = isAdmin === true || role === 'admin';
+
+    const { data, error } = await db
+      .from('users')
+      .insert({
+        email: normalizedEmail,
+        password_hash: passwordHash,
+        name: String(name).trim().slice(0, 60),
+        lang: lang === 'ar' ? 'ar' : 'fr',
+        role: isAdminUser ? 'admin' : 'user',
+        suspended: false,
+        xp: 0,
+        level: 1,
+        avatar_url: ''
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    res.status(201).json({ ok: true, user: toUser(data) });
+  } catch (error) {
+    if (error && error.code === '23505') return errorJson(res, 409, 'DUPLICATE', 'Cet email est déjà utilisé.');
+    next(error);
+  }
+});
+
+router.get('/users/:id/details', adminAuth, async (req, res, next) => {
+  try {
+    const db = getDatabase();
+    if (!isUuid(req.params.id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Utilisateur invalide.');
+
+    const { data: userRow, error } = await db.from('users').select('*').eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!userRow) return errorJson(res, 404, 'NOT_FOUND', 'Utilisateur non trouvé.');
+
+    const [resultsRes, progressRes, achievementsRes, coursesRes] = await Promise.all([
+      db.from('quiz_results').select('*').eq('user_id', req.params.id).order('created_at', { ascending: false }).limit(100),
+      db.from('course_progress').select('*').eq('user_id', req.params.id),
+      db.from('achievements').select('*').eq('user_id', req.params.id).order('awarded_at', { ascending: false }),
+      db.from('courses').select('id, title, slug')
     ]);
-    res.json({ ok: true, users: users.map(sanitizeUser), total, page: Number(page), pages: Math.ceil(total / Number(limit)) });
+    for (const r of [resultsRes, progressRes, achievementsRes, coursesRes]) if (r.error) throw r.error;
+
+    const courses = (coursesRes.data || []).map(toCourse);
+    const courseMap = new Map(courses.map((course) => [course.id, course]));
+    const results = (resultsRes.data || []).map(toQuizResult);
+    const progress = (progressRes.data || []).map(toProgress);
+
+    res.json({
+      ok: true,
+      user: toUser(userRow),
+      quizResults: results.map((result) => ({
+        id: result.id,
+        quizTitle: textOf(result.quizTitle) || result.quizSlug || 'Quiz',
+        score: result.score,
+        maxScore: result.maxScore || result.total || 0,
+        percentage: result.percentage,
+        passed: result.passed === true,
+        completedAt: result.completedAt || result.createdAt
+      })),
+      completedCourses: progress
+        .filter((doc) => doc.completed === true && courseMap.has(doc.courseId))
+        .map((doc) => {
+          const course = courseMap.get(doc.courseId);
+          return {
+            id: course.id,
+            title: course.title,
+            slug: course.slug,
+            completedAt: doc.completedAt || doc.updatedAt
+          };
+        }),
+      achievements: (achievementsRes.data || []).map(toAchievement).map((item) => ({
+        key: item.key, title: item.title, icon: item.icon, awardedAt: item.awardedAt
+      }))
+    });
   } catch (error) {
     next(error);
   }
@@ -56,12 +215,11 @@ router.get('/users', adminAuth, async (req, res, next) => {
 router.get('/users/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const user = await db.collection('users').findOne(
-      { _id: toObjectId(req.params.id) },
-      { projection: { passwordHash: 0 } }
-    );
-    if (!user) return errorJson(res, 404, 'NOT_FOUND', 'Utilisateur non trouvé.');
-    res.json({ ok: true, user: sanitizeUser(user) });
+    if (!isUuid(req.params.id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Utilisateur invalide.');
+    const { data, error } = await db.from('users').select('*').eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!data) return errorJson(res, 404, 'NOT_FOUND', 'Utilisateur non trouvé.');
+    res.json({ ok: true, user: toUser(data) });
   } catch (error) {
     next(error);
   }
@@ -70,26 +228,116 @@ router.get('/users/:id', adminAuth, async (req, res, next) => {
 router.put('/users/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { name, email, isAdmin, lang, settings } = req.body || {};
+    const userId = req.params.id;
+    if (!isUuid(userId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Utilisateur invalide.');
+
+    const { name, email, lang, settings, avatarUrl, isAdmin, role, password } = req.body || {};
+    const { data: current, error } = await db.from('users').select('*').eq('id', userId).maybeSingle();
+    if (error) throw error;
+    if (!current) return errorJson(res, 404, 'NOT_FOUND', 'Utilisateur non trouvé.');
+
     const updates = {};
     if (typeof name === 'string' && name.trim()) updates.name = name.trim().slice(0, 60);
     if (typeof email === 'string' && email.trim()) {
-      const existing = await db.collection('users').findOne({ email: email.toLowerCase(), _id: { $ne: toObjectId(req.params.id) } });
+      const normalizedEmail = email.toLowerCase().trim();
+      const { data: existing } = await db.from('users').select('id').eq('email', normalizedEmail).neq('id', userId).maybeSingle();
       if (existing) return errorJson(res, 409, 'EMAIL_EXISTS', 'Cet email est déjà utilisé.');
-      updates.email = email.toLowerCase().trim();
+      updates.email = normalizedEmail;
     }
-    if (typeof isAdmin === 'boolean') updates.isAdmin = isAdmin;
     if (lang === 'fr' || lang === 'ar') updates.lang = lang;
-    if (settings && typeof settings === 'object') {
-      if (typeof settings.theme === 'string') updates['settings.theme'] = settings.theme;
-      if (typeof settings.notifications === 'boolean') updates['settings.notifications'] = settings.notifications;
+    if (typeof avatarUrl === 'string') {
+      const safe = avatarUrl.trim().slice(0, 500);
+      if (safe === '' || /^(https?:\/\/|\/api\/files\/)/i.test(safe)) updates.avatar_url = safe;
     }
-    if (!Object.keys(updates).length) return errorJson(res, 400, 'VALIDATION_ERROR', 'Aucun champ valide à mettre à jour.');
-    updates.updatedAt = new Date();
+    if (settings && typeof settings === 'object') {
+      updates.settings = {
+        ...(current.settings || {}),
+        ...(typeof settings.theme === 'string' ? { theme: settings.theme } : {}),
+        ...(typeof settings.notifications === 'boolean' ? { notifications: settings.notifications } : {})
+      };
+    }
+    if (role === 'admin' || role === 'user') updates.role = role;
+    else if (typeof isAdmin === 'boolean') updates.role = isAdmin ? 'admin' : 'user';
 
-    await db.collection('users').updateOne({ _id: toObjectId(req.params.id) }, { $set: updates });
-    const user = await db.collection('users').findOne({ _id: toObjectId(req.params.id) }, { projection: { passwordHash: 0 } });
-    res.json({ ok: true, user: sanitizeUser(user) });
+    if (updates.role === 'user' && current.role === 'admin') {
+      if (String(userId) === String(req.user.id)) {
+        return errorJson(res, 400, 'VALIDATION_ERROR', 'Vous ne pouvez pas retirer votre propre rôle administrateur.');
+      }
+      if (await isLastAdmin(db, userId)) return errorJson(res, 400, 'LAST_ADMIN', 'Impossible de retirer le dernier administrateur.');
+    }
+
+    if (typeof password === 'string' && password) {
+      if (password.length < 8) return errorJson(res, 400, 'VALIDATION_ERROR', 'Le mot de passe doit contenir au moins 8 caractères.');
+      updates.password_hash = await bcrypt.hash(password, 12);
+    }
+
+    if (!Object.keys(updates).length) return errorJson(res, 400, 'VALIDATION_ERROR', 'Aucun champ valide à mettre à jour.');
+    updates.updated_at = new Date().toISOString();
+
+    const { data, error: updateError } = await db.from('users').update(updates).eq('id', userId).select('*').single();
+    if (updateError) throw updateError;
+    res.json({ ok: true, user: toUser(data) });
+  } catch (error) {
+    if (error && error.code === '23505') return errorJson(res, 409, 'EMAIL_EXISTS', 'Cet email est déjà utilisé.');
+    next(error);
+  }
+});
+
+router.put('/users/:id/role', adminAuth, async (req, res, next) => {
+  try {
+    const db = getDatabase();
+    const userId = req.params.id;
+    if (!isUuid(userId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Utilisateur invalide.');
+    const role = req.body?.role || (typeof req.body?.isAdmin === 'boolean' ? (req.body.isAdmin ? 'admin' : 'user') : null);
+    if (role !== 'admin' && role !== 'user') return errorJson(res, 400, 'VALIDATION_ERROR', 'Le rôle doit être "admin" ou "user".');
+
+    const { data: target, error } = await db.from('users').select('*').eq('id', userId).maybeSingle();
+    if (error) throw error;
+    if (!target) return errorJson(res, 404, 'NOT_FOUND', 'Utilisateur non trouvé.');
+    if (role === 'user' && String(userId) === String(req.user.id)) {
+      return errorJson(res, 400, 'VALIDATION_ERROR', 'Vous ne pouvez pas retirer votre propre rôle administrateur.');
+    }
+    if (role === 'user' && await isLastAdmin(db, userId)) {
+      return errorJson(res, 400, 'LAST_ADMIN', 'Impossible de retirer le dernier administrateur.');
+    }
+
+    const { data, error: updateError } = await db
+      .from('users')
+      .update({ role, updated_at: new Date().toISOString() })
+      .eq('id', userId)
+      .select('*')
+      .single();
+    if (updateError) throw updateError;
+    res.json({ ok: true, user: toUser(data) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/users/:id/status', adminAuth, async (req, res, next) => {
+  try {
+    const db = getDatabase();
+    const userId = req.params.id;
+    if (!isUuid(userId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Utilisateur invalide.');
+    const suspended = req.body?.suspended;
+    if (typeof suspended !== 'boolean') return errorJson(res, 400, 'VALIDATION_ERROR', 'Le champ suspended doit être un booléen.');
+    if (String(userId) === String(req.user.id) && suspended) {
+      return errorJson(res, 400, 'VALIDATION_ERROR', 'Vous ne pouvez pas suspendre votre propre compte.');
+    }
+    const { data: target, error } = await db.from('users').select('*').eq('id', userId).maybeSingle();
+    if (error) throw error;
+    if (!target) return errorJson(res, 404, 'NOT_FOUND', 'Utilisateur non trouvé.');
+    if (suspended && target.role === 'admin' && await isLastAdmin(db, userId)) {
+      return errorJson(res, 400, 'LAST_ADMIN', 'Impossible de suspendre le dernier administrateur.');
+    }
+    const { data, error: updateError } = await db
+      .from('users')
+      .update({ suspended, updated_at: new Date().toISOString() })
+      .eq('id', userId)
+      .select('*')
+      .single();
+    if (updateError) throw updateError;
+    res.json({ ok: true, user: toUser(data) });
   } catch (error) {
     next(error);
   }
@@ -98,21 +346,35 @@ router.put('/users/:id', adminAuth, async (req, res, next) => {
 router.delete('/users/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const targetId = toObjectId(req.params.id);
-    if (targetId.equals(req.user._id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Vous ne pouvez pas supprimer votre propre compte.');
-    
-    await db.collection('users').deleteOne({ _id: targetId });
+    const targetId = req.params.id;
+    if (!isUuid(targetId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Utilisateur invalide.');
+    if (String(targetId) === String(req.user.id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Vous ne pouvez pas supprimer votre propre compte.');
+
+    const { data: target, error } = await db.from('users').select('*').eq('id', targetId).maybeSingle();
+    if (error) throw error;
+    if (!target) return errorJson(res, 404, 'NOT_FOUND', 'Utilisateur non trouvé.');
+    if (target.role === 'admin' && await isLastAdmin(db, targetId)) {
+      return errorJson(res, 400, 'LAST_ADMIN', 'Impossible de supprimer le dernier administrateur.');
+    }
+
+    const { error: deleteError } = await db.from('users').delete().eq('id', targetId);
+    if (deleteError) throw deleteError;
     res.json({ ok: true, message: 'Utilisateur supprimé.' });
   } catch (error) {
     next(error);
   }
 });
 
-router.get('/categories', adminAuth, async (req, res, next) => {
+
+
+
+
+router.get('/categories', adminAuth, async (_req, res, next) => {
   try {
     const db = getDatabase();
-    const categories = await db.collection('quiz_categories').find().sort({ order: 1 }).toArray();
-    res.json({ ok: true, categories: categories.map(sanitizeDoc) });
+    const { data, error } = await db.from('quiz_categories').select('*').order('order_num', { ascending: true });
+    if (error) throw error;
+    res.json({ ok: true, categories: (data || []).map(toCategory) });
   } catch (error) {
     next(error);
   }
@@ -121,23 +383,28 @@ router.get('/categories', adminAuth, async (req, res, next) => {
 router.post('/categories', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { slug, title, description, icon, order, isActive } = req.body || {};
-    if (!slug || !title?.fr) return errorJson(res, 400, 'VALIDATION_ERROR', 'Slug et titre (fr) sont requis.');
-    if (await db.collection('quiz_categories').findOne({ slug })) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
+    const { slug, title, name, description, icon, order, isActive } = req.body || {};
+    const label = title || name;
+    if (!slug || !label?.fr) return errorJson(res, 400, 'VALIDATION_ERROR', 'Slug et titre (fr) sont requis.');
+    const { data: existing } = await db.from('quiz_categories').select('id').eq('slug', slug).maybeSingle();
+    if (existing) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
 
-    const doc = {
-      slug,
-      title: { fr: title.fr, ar: title.ar || '' },
-      description: { fr: description?.fr || '', ar: description?.ar || '' },
-      icon: icon || '📚',
-      order: Number(order) || 0,
-      isActive: isActive !== false,
-      createdAt: new Date(),
-      updatedAt: new Date()
-    };
-    const result = await db.collection('quiz_categories').insertOne(doc);
-    res.status(201).json({ ok: true, category: sanitizeDoc({ ...doc, _id: result.insertedId }) });
+    const { data, error } = await db
+      .from('quiz_categories')
+      .insert({
+        slug,
+        title: { fr: label.fr, ar: label.ar || '' },
+        description: { fr: description?.fr || '', ar: description?.ar || '' },
+        icon: icon || '📚',
+        order_num: Number(order) || 0,
+        is_active: isActive !== false
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    res.status(201).json({ ok: true, category: toCategory(data) });
   } catch (error) {
+    if (error && error.code === '23505') return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
     next(error);
   }
 });
@@ -145,20 +412,35 @@ router.post('/categories', adminAuth, async (req, res, next) => {
 router.put('/categories/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { slug, title, description, icon, order, isActive } = req.body || {};
-    const updates = { updatedAt: new Date() };
-    if (slug) updates.slug = slug;
-    if (title?.fr) updates['title.fr'] = title.fr;
-    if (title?.ar !== undefined) updates['title.ar'] = title.ar;
-    if (description?.fr !== undefined) updates['description.fr'] = description.fr;
-    if (description?.ar !== undefined) updates['description.ar'] = description.ar;
-    if (icon) updates.icon = icon;
-    if (order !== undefined) updates.order = Number(order);
-    if (isActive !== undefined) updates.isActive = isActive;
+    const { slug, title, name, description, icon, order, isActive } = req.body || {};
+    const label = title || name;
+    const { data: current, error } = await db.from('quiz_categories').select('*').eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!current) return errorJson(res, 404, 'NOT_FOUND', 'Catégorie non trouvée.');
 
-    await db.collection('quiz_categories').updateOne({ _id: toObjectId(req.params.id) }, { $set: updates });
-    const category = await db.collection('quiz_categories').findOne({ _id: toObjectId(req.params.id) });
-    res.json({ ok: true, category: sanitizeDoc(category) });
+    const updates = {};
+    if (slug && slug !== current.slug) {
+      const { data: conflict } = await db.from('quiz_categories').select('id').eq('slug', slug).neq('id', req.params.id).maybeSingle();
+      if (conflict) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
+      updates.slug = slug;
+    }
+    if (label && (label.fr !== undefined || label.ar !== undefined)) updates.title = mergeLocale(current.title, label);
+    if (description && (description.fr !== undefined || description.ar !== undefined)) {
+      updates.description = mergeLocale(current.description, description);
+    }
+    if (icon) updates.icon = icon;
+    if (order !== undefined) updates.order_num = Number(order) || 0;
+    if (isActive !== undefined) updates.is_active = Boolean(isActive);
+    if (!Object.keys(updates).length) return errorJson(res, 400, 'VALIDATION_ERROR', 'Aucun champ valide à mettre à jour.');
+
+    const { data, error: updateError } = await db
+      .from('quiz_categories')
+      .update(updates)
+      .eq('id', req.params.id)
+      .select('*')
+      .single();
+    if (updateError) throw updateError;
+    res.json({ ok: true, category: toCategory(data) });
   } catch (error) {
     next(error);
   }
@@ -167,38 +449,88 @@ router.put('/categories/:id', adminAuth, async (req, res, next) => {
 router.delete('/categories/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const category = await db.collection('quiz_categories').findOne({ _id: toObjectId(req.params.id) });
+    const { data: category, error } = await db.from('quiz_categories').select('id').eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
     if (!category) return errorJson(res, 404, 'NOT_FOUND', 'Catégorie non trouvée.');
-    
-    const quizCount = await db.collection('quizzes').countDocuments({ categoryId: category._id });
-    if (quizCount > 0) return errorJson(res, 400, 'HAS_DEPENDENCIES', `Cette catégorie contient ${quizCount} quiz. Supprimez-les d'abord.`);
-    
-    await db.collection('quiz_categories').deleteOne({ _id: category._id });
+
+    const { count } = await db
+      .from('quizzes')
+      .select('id', { count: 'exact', head: true })
+      .eq('category_id', category.id);
+    if (count > 0) return errorJson(res, 400, 'HAS_DEPENDENCIES', `Cette catégorie contient ${count} quiz. Supprimez-les d'abord.`);
+
+    const { error: deleteError } = await db.from('quiz_categories').delete().eq('id', category.id);
+    if (deleteError) throw deleteError;
     res.json({ ok: true, message: 'Catégorie supprimée.' });
   } catch (error) {
     next(error);
   }
 });
 
+
+
+
+
 router.get('/quizzes', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { categoryId, isActive, page = 1, limit = 50 } = req.query;
-    const filter = {};
-    if (categoryId) filter.categoryId = toObjectId(categoryId);
-    if (isActive !== undefined) filter.isActive = isActive === 'true';
-    
-    const skip = (Number(page) - 1) * Number(limit);
-    const [quizzes, total] = await Promise.all([
-      db.collection('quizzes').find(filter).sort({ order: 1 }).skip(skip).limit(Number(limit)).toArray(),
-      db.collection('quizzes').countDocuments(filter)
+    const { categoryId, courseId, isActive, page = 1, limit = 50, search } = req.query;
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(100, Math.max(1, Number(limit) || 50));
+    const from = (pageNum - 1) * limitNum;
+
+    let query = db.from('quizzes').select('*', { count: 'exact' });
+    if (isUuid(categoryId)) query = query.eq('category_id', categoryId);
+    if (isUuid(courseId)) query = query.eq('course_id', courseId);
+    if (isActive !== undefined) query = query.eq('is_active', isActive === 'true');
+
+    const { data, count, error } = await query
+      .order('order_num', { ascending: true })
+      .order('created_at', { ascending: false })
+      .range(from, from + limitNum - 1);
+    if (error) throw error;
+
+    let quizzes = (data || []).map(toQuiz);
+    if (search) {
+      const needle = String(search).toLowerCase();
+      quizzes = quizzes.filter((quiz) => `${textOf(quiz.title)} ${textOf(quiz.description)} ${quiz.slug}`.toLowerCase().includes(needle));
+    }
+
+    const categoryIds = [...new Set(quizzes.map((quiz) => quiz.categoryId).filter(Boolean))];
+    const courseIds = [...new Set(quizzes.map((quiz) => quiz.courseId).filter(Boolean))];
+    const quizIds = quizzes.map((quiz) => quiz.id);
+
+    const [categoryRows, courseRows, questionRows] = await Promise.all([
+      categoryIds.length ? db.from('quiz_categories').select('*').in('id', categoryIds) : { data: [] },
+      courseIds.length ? db.from('courses').select('*').in('id', courseIds) : { data: [] },
+      quizIds.length ? db.from('questions').select('quiz_id, points').in('quiz_id', quizIds) : { data: [] }
     ]);
-    
-    const categoryIds = [...new Set(quizzes.map(q => q.categoryId).filter(Boolean))];
-    const categories = await db.collection('quiz_categories').find({ _id: { $in: categoryIds } }).toArray();
-    const catMap = Object.fromEntries(categories.map(c => [c._id.toString(), c]));
-    
-    res.json({ ok: true, quizzes: quizzes.map(q => ({ ...sanitizeDoc(q), category: catMap[q.categoryId?.toString()] })), total, page: Number(page), pages: Math.ceil(total / Number(limit)) });
+    for (const r of [categoryRows, courseRows, questionRows]) if (r.error) throw r.error;
+
+    const catMap = new Map((categoryRows.data || []).map((row) => [row.id, toCategory(row)]));
+    const courseMap = new Map((courseRows.data || []).map((row) => [row.id, toCourse(row)]));
+    const countMap = new Map();
+    for (const question of questionRows.data || []) {
+      const entry = countMap.get(question.quiz_id) || { count: 0, points: 0 };
+      entry.count += 1;
+      entry.points += Number(question.points) || 1;
+      countMap.set(question.quiz_id, entry);
+    }
+
+    const total = search ? quizzes.length : (count || 0);
+    res.json({
+      ok: true,
+      quizzes: quizzes.map((quiz) => ({
+        ...quiz,
+        course: quiz.courseId ? courseMap.get(quiz.courseId) || null : null,
+        category: quiz.categoryId ? catMap.get(quiz.categoryId) || null : null,
+        questionCount: countMap.get(quiz.id)?.count || 0,
+        totalPoints: countMap.get(quiz.id)?.points || 0
+      })),
+      total,
+      page: pageNum,
+      pages: Math.max(1, Math.ceil(total / limitNum))
+    });
   } catch (error) {
     next(error);
   }
@@ -207,27 +539,36 @@ router.get('/quizzes', adminAuth, async (req, res, next) => {
 router.post('/quizzes', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { categoryId, slug, title, description, difficulty, timeLimit, passingScore, order, isActive } = req.body || {};
-    if (!categoryId || !slug || !title?.fr) return errorJson(res, 400, 'VALIDATION_ERROR', 'categoryId, slug et titre (fr) sont requis.');
-    if (!toObjectId(categoryId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'categoryId invalide.');
-    if (await db.collection('quizzes').findOne({ slug })) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
+    const { categoryId, courseId, slug, title, description, difficulty, timeLimit, timeLimitMinutes, passingScore, order, isActive, status, totalPoints } = req.body || {};
+    if (!slug || !title?.fr) return errorJson(res, 400, 'VALIDATION_ERROR', 'Le slug et le titre (fr) sont requis.');
+    if (categoryId && !isUuid(categoryId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'categoryId invalide.');
+    if (courseId && !isUuid(courseId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'courseId invalide.');
+    const { data: existing } = await db.from('quizzes').select('id').eq('slug', slug).maybeSingle();
+    if (existing) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
 
-    const doc = {
-      categoryId: toObjectId(categoryId),
-      slug,
-      title: { fr: title.fr, ar: title.ar || '' },
-      description: { fr: description?.fr || '', ar: description?.ar || '' },
-      difficulty: difficulty || 'facile',
-      timeLimit: Number(timeLimit) || 0,
-      passingScore: Number(passingScore) || 50,
-      order: Number(order) || 0,
-      isActive: isActive !== false,
-      createdAt: new Date(),
-      updatedAt: new Date()
-    };
-    const result = await db.collection('quizzes').insertOne(doc);
-    res.status(201).json({ ok: true, quiz: sanitizeDoc({ ...doc, _id: result.insertedId }) });
+    const published = isActive !== false && status !== 'draft';
+    const { data, error } = await db
+      .from('quizzes')
+      .insert({
+        category_id: isUuid(categoryId) ? categoryId : null,
+        course_id: isUuid(courseId) ? courseId : null,
+        slug,
+        title: { fr: title.fr, ar: title.ar || '' },
+        description: { fr: description?.fr || '', ar: description?.ar || '' },
+        difficulty: difficulty || 'beginner',
+        time_limit: Number(timeLimit ?? timeLimitMinutes) || 0,
+        passing_score: Number.isFinite(Number(passingScore)) ? Number(passingScore) : 50,
+        total_points: Number(totalPoints) || 0,
+        order_num: Number(order) || 0,
+        is_active: published,
+        status: published ? 'published' : 'draft'
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    res.status(201).json({ ok: true, quiz: toQuiz(data) });
   } catch (error) {
+    if (error && error.code === '23505') return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
     next(error);
   }
 });
@@ -235,26 +576,50 @@ router.post('/quizzes', adminAuth, async (req, res, next) => {
 router.put('/quizzes/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { categoryId, slug, title, description, difficulty, timeLimit, passingScore, order, isActive } = req.body || {};
-    const updates = { updatedAt: new Date() };
-    if (categoryId) {
-      if (!toObjectId(categoryId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'categoryId invalide.');
-      updates.categoryId = toObjectId(categoryId);
-    }
-    if (slug) updates.slug = slug;
-    if (title?.fr) updates['title.fr'] = title.fr;
-    if (title?.ar !== undefined) updates['title.ar'] = title.ar;
-    if (description?.fr !== undefined) updates['description.fr'] = description.fr;
-    if (description?.ar !== undefined) updates['description.ar'] = description.ar;
-    if (difficulty) updates.difficulty = difficulty;
-    if (timeLimit !== undefined) updates.timeLimit = Number(timeLimit);
-    if (passingScore !== undefined) updates.passingScore = Number(passingScore);
-    if (order !== undefined) updates.order = Number(order);
-    if (isActive !== undefined) updates.isActive = isActive;
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Quiz invalide.');
+    const { data: current, error } = await db.from('quizzes').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!current) return errorJson(res, 404, 'NOT_FOUND', 'Quiz non trouvé.');
 
-    await db.collection('quizzes').updateOne({ _id: toObjectId(req.params.id) }, { $set: updates });
-    const quiz = await db.collection('quizzes').findOne({ _id: toObjectId(req.params.id) });
-    res.json({ ok: true, quiz: sanitizeDoc(quiz) });
+    const { categoryId, courseId, slug, title, description, difficulty, timeLimit, timeLimitMinutes, passingScore, order, isActive, status } = req.body || {};
+    const updates = {};
+    if (categoryId !== undefined) {
+      if (categoryId && !isUuid(categoryId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'categoryId invalide.');
+      updates.category_id = isUuid(categoryId) ? categoryId : null;
+    }
+    if (courseId !== undefined) {
+      if (courseId && !isUuid(courseId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'courseId invalide.');
+      updates.course_id = isUuid(courseId) ? courseId : null;
+    }
+    if (slug && slug !== current.slug) {
+      const { data: conflict } = await db.from('quizzes').select('id').eq('slug', slug).neq('id', id).maybeSingle();
+      if (conflict) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
+      updates.slug = slug;
+    }
+    if (title) updates.title = mergeLocale(current.title, title);
+    if (description) updates.description = mergeLocale(current.description, description);
+    if (difficulty) updates.difficulty = difficulty;
+    if (timeLimit !== undefined || timeLimitMinutes !== undefined) {
+      updates.time_limit = Number(timeLimit ?? timeLimitMinutes) || 0;
+    }
+    if (passingScore !== undefined) updates.passing_score = Number(passingScore) || 0;
+    if (order !== undefined) updates.order_num = Number(order) || 0;
+    if (isActive !== undefined) {
+      updates.is_active = Boolean(isActive);
+      updates.status = isActive ? 'published' : 'draft';
+    } else if (status !== undefined) {
+      updates.status = status === 'draft' ? 'draft' : 'published';
+      updates.is_active = updates.status === 'published';
+    }
+
+    const { data: questions } = await db.from('questions').select('points').eq('quiz_id', id);
+    updates.total_points = (questions || []).reduce((sum, question) => sum + (Number(question.points) || 1), 0);
+    if (!Object.keys(updates).length) return errorJson(res, 400, 'VALIDATION_ERROR', 'Aucun champ valide à mettre à jour.');
+
+    const { data, error: updateError } = await db.from('quizzes').update(updates).eq('id', id).select('*').single();
+    if (updateError) throw updateError;
+    res.json({ ok: true, quiz: toQuiz(data) });
   } catch (error) {
     next(error);
   }
@@ -263,12 +628,15 @@ router.put('/quizzes/:id', adminAuth, async (req, res, next) => {
 router.delete('/quizzes/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const quiz = await db.collection('quizzes').findOne({ _id: toObjectId(req.params.id) });
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Quiz invalide.');
+    const { data: quiz, error } = await db.from('quizzes').select('id').eq('id', id).maybeSingle();
+    if (error) throw error;
     if (!quiz) return errorJson(res, 404, 'NOT_FOUND', 'Quiz non trouvé.');
-    
-    await db.collection('questions').deleteMany({ quizId: quiz._id });
-    await db.collection('quiz_results').deleteMany({ quizId: quiz._id });
-    await db.collection('quizzes').deleteOne({ _id: quiz._id });
+
+    await db.from('quiz_results').delete().eq('quiz_id', id);
+    const { error: deleteError } = await db.from('quizzes').delete().eq('id', id);
+    if (deleteError) throw deleteError;
     res.json({ ok: true, message: 'Quiz et ses questions supprimés.' });
   } catch (error) {
     next(error);
@@ -278,11 +646,14 @@ router.delete('/quizzes/:id', adminAuth, async (req, res, next) => {
 router.get('/quizzes/:quizId/questions', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const questions = await db.collection('questions')
-      .find({ quizId: toObjectId(req.params.quizId) })
-      .sort({ order: 1 })
-      .toArray();
-    res.json({ ok: true, questions: questions.map(sanitizeDoc) });
+    if (!isUuid(req.params.quizId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Quiz invalide.');
+    const { data, error } = await db
+      .from('questions')
+      .select('*')
+      .eq('quiz_id', req.params.quizId)
+      .order('order_num', { ascending: true });
+    if (error) throw error;
+    res.json({ ok: true, questions: (data || []).map(toQuestion) });
   } catch (error) {
     next(error);
   }
@@ -291,26 +662,31 @@ router.get('/quizzes/:quizId/questions', adminAuth, async (req, res, next) => {
 router.post('/quizzes/:quizId/questions', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
+    const quizId = req.params.quizId;
+    if (!isUuid(quizId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Quiz invalide.');
     const { text, type, options, correctAnswer, explanation, order, imageUrl, points } = req.body || {};
-    if (!text?.fr || !type || !options || !Array.isArray(options)) return errorJson(res, 400, 'VALIDATION_ERROR', 'text (fr), type, options (array) sont requis.');
-    
-    const quiz = await db.collection('quizzes').findOne({ _id: toObjectId(req.params.quizId) });
+    if (!text?.fr || !type || !Array.isArray(options)) return errorJson(res, 400, 'VALIDATION_ERROR', 'text (fr), type, options (array) sont requis.');
+
+    const { data: quiz } = await db.from('quizzes').select('id').eq('id', quizId).maybeSingle();
     if (!quiz) return errorJson(res, 404, 'NOT_FOUND', 'Quiz non trouvé.');
 
-    const doc = {
-      quizId: quiz._id,
-      text: { fr: text.fr, ar: text.ar || '' },
-      type,
-      options: options.map((o, i) => ({ text: { fr: o.text?.fr || '', ar: o.text?.ar || '' }, isCorrect: o.isCorrect === true || i === correctAnswer })),
-      explanation: { fr: explanation?.fr || '', ar: explanation?.ar || '' },
-      order: Number(order) || 0,
-      imageUrl: imageUrl || '',
-      points: Number(points) || 1,
-      createdAt: new Date(),
-      updatedAt: new Date()
-    };
-    const result = await db.collection('questions').insertOne(doc);
-    res.status(201).json({ ok: true, question: sanitizeDoc({ ...doc, _id: result.insertedId }) });
+    const { data, error } = await db
+      .from('questions')
+      .insert({
+        quiz_id: quizId,
+        text: { fr: text.fr, ar: text.ar || '' },
+        type,
+        options: normalizeOptions(options, correctAnswer),
+        explanation: { fr: explanation?.fr || '', ar: explanation?.ar || '' },
+        order_num: Number(order) || 0,
+        image_url: imageUrl || '',
+        points: Number(points) || 1
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    await recalculateQuizTotals(db, quizId);
+    res.status(201).json({ ok: true, question: toQuestion(data) });
   } catch (error) {
     next(error);
   }
@@ -319,23 +695,35 @@ router.post('/quizzes/:quizId/questions', adminAuth, async (req, res, next) => {
 router.put('/questions/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Question invalide.');
+    const { data: current, error } = await db.from('questions').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!current) return errorJson(res, 404, 'NOT_FOUND', 'Question non trouvée.');
+
     const { text, type, options, explanation, order, imageUrl, points } = req.body || {};
-    const updates = { updatedAt: new Date() };
-    if (text?.fr) updates['text.fr'] = text.fr;
-    if (text?.ar !== undefined) updates['text.ar'] = text.ar;
+    const updates = {};
+    if (text) updates.text = mergeLocale(current.text, text);
     if (type) updates.type = type;
     if (options && Array.isArray(options)) {
-      updates.options = options.map((o, i) => ({ text: { fr: o.text?.fr || '', ar: o.text?.ar || '' }, isCorrect: o.isCorrect === true }));
+      updates.options = options.map((option) => ({
+        text: {
+          fr: option?.text?.fr ?? (typeof option?.text === 'string' ? option.text : '') ?? '',
+          ar: option?.text?.ar ?? ''
+        },
+        isCorrect: option?.isCorrect === true
+      }));
     }
-    if (explanation?.fr !== undefined) updates['explanation.fr'] = explanation.fr;
-    if (explanation?.ar !== undefined) updates['explanation.ar'] = explanation.ar;
-    if (order !== undefined) updates.order = Number(order);
-    if (imageUrl !== undefined) updates.imageUrl = imageUrl;
-    if (points !== undefined) updates.points = Number(points);
+    if (explanation) updates.explanation = mergeLocale(current.explanation, explanation);
+    if (order !== undefined) updates.order_num = Number(order) || 0;
+    if (imageUrl !== undefined) updates.image_url = imageUrl;
+    if (points !== undefined) updates.points = Number(points) || 1;
+    if (!Object.keys(updates).length) return errorJson(res, 400, 'VALIDATION_ERROR', 'Aucun champ valide à mettre à jour.');
 
-    await db.collection('questions').updateOne({ _id: toObjectId(req.params.id) }, { $set: updates });
-    const question = await db.collection('questions').findOne({ _id: toObjectId(req.params.id) });
-    res.json({ ok: true, question: sanitizeDoc(question) });
+    const { data, error: updateError } = await db.from('questions').update(updates).eq('id', id).select('*').single();
+    if (updateError) throw updateError;
+    await recalculateQuizTotals(db, current.quiz_id);
+    res.json({ ok: true, question: toQuestion(data) });
   } catch (error) {
     next(error);
   }
@@ -344,18 +732,30 @@ router.put('/questions/:id', adminAuth, async (req, res, next) => {
 router.delete('/questions/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    await db.collection('questions').deleteOne({ _id: toObjectId(req.params.id) });
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Question invalide.');
+    const { data: question, error } = await db.from('questions').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!question) return errorJson(res, 404, 'NOT_FOUND', 'Question non trouvée.');
+    const { error: deleteError } = await db.from('questions').delete().eq('id', id);
+    if (deleteError) throw deleteError;
+    await recalculateQuizTotals(db, question.quiz_id);
     res.json({ ok: true, message: 'Question supprimée.' });
   } catch (error) {
     next(error);
   }
 });
 
-router.get('/courses', adminAuth, async (req, res, next) => {
+
+
+
+
+router.get('/courses', adminAuth, async (_req, res, next) => {
   try {
     const db = getDatabase();
-    const courses = await db.collection('courses').find().sort({ order: 1 }).toArray();
-    res.json({ ok: true, courses: courses.map(sanitizeDoc) });
+    const { data, error } = await db.from('courses').select('*').order('order_num', { ascending: true });
+    if (error) throw error;
+    res.json({ ok: true, courses: (data || []).map(toCourse) });
   } catch (error) {
     next(error);
   }
@@ -364,23 +764,40 @@ router.get('/courses', adminAuth, async (req, res, next) => {
 router.post('/courses', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { slug, title, description, thumbnail, order, isPublished } = req.body || {};
+    const {
+      slug, title, description, thumbnail, imageUrl, order, isPublished, status,
+      category, difficulty, level, estimatedHours, tags, language
+    } = req.body || {};
     if (!slug || !title?.fr) return errorJson(res, 400, 'VALIDATION_ERROR', 'Slug et titre (fr) sont requis.');
-    if (await db.collection('courses').findOne({ slug })) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
+    const { data: existing } = await db.from('courses').select('id').eq('slug', slug).maybeSingle();
+    if (existing) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
 
-    const doc = {
-      slug,
-      title: { fr: title.fr, ar: title.ar || '' },
-      description: { fr: description?.fr || '', ar: description?.ar || '' },
-      thumbnail: thumbnail || '',
-      order: Number(order) || 0,
-      isPublished: isPublished !== false,
-      createdAt: new Date(),
-      updatedAt: new Date()
-    };
-    const result = await db.collection('courses').insertOne(doc);
-    res.status(201).json({ ok: true, course: sanitizeDoc({ ...doc, _id: result.insertedId }) });
+    const published = isPublished !== false && status !== 'draft';
+    const difficultyValue = difficulty || level || 'beginner';
+    const { data, error } = await db
+      .from('courses')
+      .insert({
+        slug,
+        title: { fr: title.fr, ar: title.ar || '' },
+        description: { fr: description?.fr || '', ar: description?.ar || '' },
+        thumbnail: thumbnail || imageUrl || '',
+        image_url: imageUrl || thumbnail || '',
+        category: category || 'informatique',
+        difficulty: difficultyValue,
+        level: level || difficultyValue,
+        estimated_hours: Number(estimatedHours) || 0,
+        tags: Array.isArray(tags) ? tags : String(tags || '').split(',').map((tag) => tag.trim()).filter(Boolean),
+        language: language === 'ar' ? 'ar' : 'fr',
+        order_num: Number(order) || 0,
+        is_published: published,
+        status: published ? 'published' : 'draft'
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    res.status(201).json({ ok: true, course: toCourse(data) });
   } catch (error) {
+    if (error && error.code === '23505') return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
     next(error);
   }
 });
@@ -388,20 +805,47 @@ router.post('/courses', adminAuth, async (req, res, next) => {
 router.put('/courses/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { slug, title, description, thumbnail, order, isPublished } = req.body || {};
-    const updates = { updatedAt: new Date() };
-    if (slug) updates.slug = slug;
-    if (title?.fr) updates['title.fr'] = title.fr;
-    if (title?.ar !== undefined) updates['title.ar'] = title.ar;
-    if (description?.fr !== undefined) updates['description.fr'] = description.fr;
-    if (description?.ar !== undefined) updates['description.ar'] = description.ar;
-    if (thumbnail !== undefined) updates.thumbnail = thumbnail;
-    if (order !== undefined) updates.order = Number(order);
-    if (isPublished !== undefined) updates.isPublished = isPublished;
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Cours invalide.');
+    const { data: current, error } = await db.from('courses').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!current) return errorJson(res, 404, 'NOT_FOUND', 'Cours non trouvé.');
 
-    await db.collection('courses').updateOne({ _id: toObjectId(req.params.id) }, { $set: updates });
-    const course = await db.collection('courses').findOne({ _id: toObjectId(req.params.id) });
-    res.json({ ok: true, course: sanitizeDoc(course) });
+    const {
+      slug, title, description, thumbnail, imageUrl, order, isPublished, status,
+      category, difficulty, level, estimatedHours, tags, language
+    } = req.body || {};
+    const updates = {};
+    if (slug && slug !== current.slug) {
+      const { data: conflict } = await db.from('courses').select('id').eq('slug', slug).neq('id', id).maybeSingle();
+      if (conflict) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
+      updates.slug = slug;
+    }
+    if (title) updates.title = mergeLocale(current.title, title);
+    if (description) updates.description = mergeLocale(current.description, description);
+    if (thumbnail !== undefined) updates.thumbnail = thumbnail;
+    if (imageUrl !== undefined) updates.image_url = imageUrl;
+    if (category !== undefined) updates.category = category;
+    if (difficulty !== undefined) { updates.difficulty = difficulty; updates.level = difficulty; }
+    else if (level !== undefined) { updates.level = level; updates.difficulty = level; }
+    if (estimatedHours !== undefined) updates.estimated_hours = Number(estimatedHours) || 0;
+    if (tags !== undefined) {
+      updates.tags = Array.isArray(tags) ? tags : String(tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+    }
+    if (language !== undefined) updates.language = language === 'ar' ? 'ar' : 'fr';
+    if (order !== undefined) updates.order_num = Number(order) || 0;
+    if (isPublished !== undefined) {
+      updates.is_published = isPublished === true;
+      updates.status = isPublished ? 'published' : 'draft';
+    } else if (status !== undefined) {
+      updates.status = status === 'draft' ? 'draft' : 'published';
+      updates.is_published = updates.status === 'published';
+    }
+    if (!Object.keys(updates).length) return errorJson(res, 400, 'VALIDATION_ERROR', 'Aucun champ valide à mettre à jour.');
+
+    const { data, error: updateError } = await db.from('courses').update(updates).eq('id', id).select('*').single();
+    if (updateError) throw updateError;
+    res.json({ ok: true, course: toCourse(data) });
   } catch (error) {
     next(error);
   }
@@ -410,27 +854,32 @@ router.put('/courses/:id', adminAuth, async (req, res, next) => {
 router.delete('/courses/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const course = await db.collection('courses').findOne({ _id: toObjectId(req.params.id) });
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Cours invalide.');
+    const { data: course, error } = await db.from('courses').select('id').eq('id', id).maybeSingle();
+    if (error) throw error;
     if (!course) return errorJson(res, 404, 'NOT_FOUND', 'Cours non trouvé.');
-    
-    const sections = await db.collection('sections').find({ courseId: course._id }).toArray();
-    const sectionIds = sections.map(s => s._id);
-    await db.collection('resources').deleteMany({ sectionId: { $in: sectionIds } });
-    await db.collection('sections').deleteMany({ courseId: course._id });
-    await db.collection('courses').deleteOne({ _id: course._id });
+
+    const { error: deleteError } = await db.from('courses').delete().eq('id', id);
+    if (deleteError) throw deleteError;
     res.json({ ok: true, message: 'Cours et ses sections supprimés.' });
   } catch (error) {
     next(error);
   }
 });
 
+
+
+
+
 router.get('/sections', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { courseId } = req.query;
-    const filter = courseId ? { courseId: toObjectId(courseId) } : {};
-    const sections = await db.collection('sections').find(filter).sort({ order: 1 }).toArray();
-    res.json({ ok: true, sections: sections.map(sanitizeDoc) });
+    let query = db.from('sections').select('*');
+    if (isUuid(req.query.courseId)) query = query.eq('course_id', req.query.courseId);
+    const { data, error } = await query.order('order_num', { ascending: true });
+    if (error) throw error;
+    res.json({ ok: true, sections: (data || []).map(toSection) });
   } catch (error) {
     next(error);
   }
@@ -440,25 +889,28 @@ router.post('/sections', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
     const { courseId, slug, title, description, durationMinutes, order, isPublished, quizIds } = req.body || {};
-    if (!courseId || !slug || !title?.fr) return errorJson(res, 400, 'VALIDATION_ERROR', 'courseId, slug et titre (fr) sont requis.');
-    if (!toObjectId(courseId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'courseId invalide.');
-    if (await db.collection('sections').findOne({ slug })) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
+    if (!isUuid(courseId) || !slug || !title?.fr) return errorJson(res, 400, 'VALIDATION_ERROR', 'courseId, slug et titre (fr) sont requis.');
+    const { data: existing } = await db.from('sections').select('id').eq('slug', slug).maybeSingle();
+    if (existing) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
 
-    const doc = {
-      courseId: toObjectId(courseId),
-      slug,
-      title: { fr: title.fr, ar: title.ar || '' },
-      description: { fr: description?.fr || '', ar: description?.ar || '' },
-      durationMinutes: Number(durationMinutes) || 0,
-      order: Number(order) || 0,
-      isPublished: isPublished !== false,
-      quizIds: (quizIds || []).map(id => toObjectId(id)).filter(Boolean),
-      createdAt: new Date(),
-      updatedAt: new Date()
-    };
-    const result = await db.collection('sections').insertOne(doc);
-    res.status(201).json({ ok: true, section: sanitizeDoc({ ...doc, _id: result.insertedId }) });
+    const { data, error } = await db
+      .from('sections')
+      .insert({
+        course_id: courseId,
+        slug,
+        title: { fr: title.fr, ar: title.ar || '' },
+        description: { fr: description?.fr || '', ar: description?.ar || '' },
+        duration_minutes: Number(durationMinutes) || 0,
+        order_num: Number(order) || 0,
+        is_published: isPublished !== false,
+        quiz_ids: (quizIds || []).filter(isUuid)
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    res.status(201).json({ ok: true, section: toSection(data) });
   } catch (error) {
+    if (error && error.code === '23505') return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
     next(error);
   }
 });
@@ -466,25 +918,34 @@ router.post('/sections', adminAuth, async (req, res, next) => {
 router.put('/sections/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { courseId, slug, title, description, durationMinutes, order, isPublished, quizIds } = req.body || {};
-    const updates = { updatedAt: new Date() };
-    if (courseId) {
-      if (!toObjectId(courseId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'courseId invalide.');
-      updates.courseId = toObjectId(courseId);
-    }
-    if (slug) updates.slug = slug;
-    if (title?.fr) updates['title.fr'] = title.fr;
-    if (title?.ar !== undefined) updates['title.ar'] = title.ar;
-    if (description?.fr !== undefined) updates['description.fr'] = description.fr;
-    if (description?.ar !== undefined) updates['description.ar'] = description.ar;
-    if (durationMinutes !== undefined) updates.durationMinutes = Number(durationMinutes);
-    if (order !== undefined) updates.order = Number(order);
-    if (isPublished !== undefined) updates.isPublished = isPublished;
-    if (quizIds) updates.quizIds = quizIds.map(id => toObjectId(id)).filter(Boolean);
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Section invalide.');
+    const { data: current, error } = await db.from('sections').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!current) return errorJson(res, 404, 'NOT_FOUND', 'Section non trouvée.');
 
-    await db.collection('sections').updateOne({ _id: toObjectId(req.params.id) }, { $set: updates });
-    const section = await db.collection('sections').findOne({ _id: toObjectId(req.params.id) });
-    res.json({ ok: true, section: sanitizeDoc(section) });
+    const { courseId, slug, title, description, durationMinutes, order, isPublished, quizIds } = req.body || {};
+    const updates = {};
+    if (courseId !== undefined) {
+      if (!isUuid(courseId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'courseId invalide.');
+      updates.course_id = courseId;
+    }
+    if (slug && slug !== current.slug) {
+      const { data: conflict } = await db.from('sections').select('id').eq('slug', slug).neq('id', id).maybeSingle();
+      if (conflict) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
+      updates.slug = slug;
+    }
+    if (title) updates.title = mergeLocale(current.title, title);
+    if (description) updates.description = mergeLocale(current.description, description);
+    if (durationMinutes !== undefined) updates.duration_minutes = Number(durationMinutes) || 0;
+    if (order !== undefined) updates.order_num = Number(order) || 0;
+    if (isPublished !== undefined) updates.is_published = Boolean(isPublished);
+    if (quizIds !== undefined) updates.quiz_ids = (quizIds || []).filter(isUuid);
+    if (!Object.keys(updates).length) return errorJson(res, 400, 'VALIDATION_ERROR', 'Aucun champ valide à mettre à jour.');
+
+    const { data, error: updateError } = await db.from('sections').update(updates).eq('id', id).select('*').single();
+    if (updateError) throw updateError;
+    res.json({ ok: true, section: toSection(data) });
   } catch (error) {
     next(error);
   }
@@ -493,31 +954,55 @@ router.put('/sections/:id', adminAuth, async (req, res, next) => {
 router.delete('/sections/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const section = await db.collection('sections').findOne({ _id: toObjectId(req.params.id) });
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Section invalide.');
+    const { data: section, error } = await db.from('sections').select('id').eq('id', id).maybeSingle();
+    if (error) throw error;
     if (!section) return errorJson(res, 404, 'NOT_FOUND', 'Section non trouvée.');
-    
-    await db.collection('resources').deleteMany({ sectionId: section._id });
-    await db.collection('sections').deleteOne({ _id: section._id });
+    const { error: deleteError } = await db.from('sections').delete().eq('id', id);
+    if (deleteError) throw deleteError;
     res.json({ ok: true, message: 'Section et ses ressources supprimées.' });
   } catch (error) {
     next(error);
   }
 });
 
+
+
+
+
+const RESOURCE_TYPES = ['lesson', 'diagram', 'simulation', 'tool', 'calculator', 'reference'];
+
 router.get('/resources', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { sectionId, type, page = 1, limit = 50 } = req.query;
-    const filter = {};
-    if (sectionId) filter.sectionId = toObjectId(sectionId);
-    if (type) filter.type = type;
-    
-    const skip = (Number(page) - 1) * Number(limit);
-    const [resources, total] = await Promise.all([
-      db.collection('resources').find(filter).sort({ order: 1 }).skip(skip).limit(Number(limit)).toArray(),
-      db.collection('resources').countDocuments(filter)
-    ]);
-    res.json({ ok: true, resources: resources.map(sanitizeDoc), total, page: Number(page), pages: Math.ceil(total / Number(limit)) });
+    const { sectionId, type, page = 1, limit = 50, search } = req.query;
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(100, Math.max(1, Number(limit) || 50));
+    const from = (pageNum - 1) * limitNum;
+
+    let query = db.from('resources').select('*', { count: 'exact' });
+    if (isUuid(sectionId)) query = query.eq('section_id', sectionId);
+    if (type) query = query.eq('type', type);
+    const { data, count, error } = await query
+      .order('order_num', { ascending: true })
+      .range(from, from + limitNum - 1);
+    if (error) throw error;
+
+    let resources = (data || []).map(toResource);
+    if (search) {
+      const needle = String(search).toLowerCase();
+      resources = resources.filter((resource) => `${textOf(resource.title)} ${resource.slug}`.toLowerCase().includes(needle));
+    }
+    const total = search ? resources.length : (count || 0);
+
+    res.json({
+      ok: true,
+      resources,
+      total,
+      page: pageNum,
+      pages: Math.ceil(total / limitNum)
+    });
   } catch (error) {
     next(error);
   }
@@ -527,30 +1012,31 @@ router.post('/resources', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
     const { sectionId, slug, title, description, type, content, order, isPublished, imageUrl, tags } = req.body || {};
-    if (!sectionId || !slug || !title?.fr || !type) return errorJson(res, 400, 'VALIDATION_ERROR', 'sectionId, slug, titre (fr) et type sont requis.');
-    if (!toObjectId(sectionId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'sectionId invalide.');
-    if (await db.collection('resources').findOne({ slug })) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
+    if (!isUuid(sectionId) || !slug || !title?.fr || !type) return errorJson(res, 400, 'VALIDATION_ERROR', 'sectionId, slug, titre (fr) et type sont requis.');
+    if (!RESOURCE_TYPES.includes(type)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Type invalide.');
+    const { data: existing } = await db.from('resources').select('id').eq('slug', slug).maybeSingle();
+    if (existing) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
 
-    const validTypes = ['lesson', 'diagram', 'simulation', 'tool', 'calculator', 'reference'];
-    if (!validTypes.includes(type)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Type invalide.');
-
-    const doc = {
-      sectionId: toObjectId(sectionId),
-      slug,
-      title: { fr: title.fr, ar: title.ar || '' },
-      description: { fr: description?.fr || '', ar: description?.ar || '' },
-      type,
-      content: content || {},
-      order: Number(order) || 0,
-      isPublished: isPublished !== false,
-      imageUrl: imageUrl || '',
-      tags: Array.isArray(tags) ? tags : [],
-      createdAt: new Date(),
-      updatedAt: new Date()
-    };
-    const result = await db.collection('resources').insertOne(doc);
-    res.status(201).json({ ok: true, resource: sanitizeDoc({ ...doc, _id: result.insertedId }) });
+    const { data, error } = await db
+      .from('resources')
+      .insert({
+        section_id: sectionId,
+        slug,
+        title: { fr: title.fr, ar: title.ar || '' },
+        description: { fr: description?.fr || '', ar: description?.ar || '' },
+        type,
+        content: content || {},
+        order_num: Number(order) || 0,
+        is_published: isPublished !== false,
+        image_url: imageUrl || '',
+        tags: Array.isArray(tags) ? tags : String(tags || '').split(',').map((tag) => tag.trim()).filter(Boolean)
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    res.status(201).json({ ok: true, resource: toResource(data) });
   } catch (error) {
+    if (error && error.code === '23505') return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
     next(error);
   }
 });
@@ -558,31 +1044,41 @@ router.post('/resources', adminAuth, async (req, res, next) => {
 router.put('/resources/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Ressource invalide.');
+    const { data: current, error } = await db.from('resources').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!current) return errorJson(res, 404, 'NOT_FOUND', 'Ressource non trouvée.');
+
     const { sectionId, slug, title, description, type, content, order, isPublished, imageUrl, tags } = req.body || {};
-    const updates = { updatedAt: new Date() };
-    if (sectionId) {
-      if (!toObjectId(sectionId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'sectionId invalide.');
-      updates.sectionId = toObjectId(sectionId);
+    const updates = {};
+    if (sectionId !== undefined) {
+      if (!isUuid(sectionId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'sectionId invalide.');
+      updates.section_id = sectionId;
     }
-    if (slug) updates.slug = slug;
-    if (title?.fr) updates['title.fr'] = title.fr;
-    if (title?.ar !== undefined) updates['title.ar'] = title.ar;
-    if (description?.fr !== undefined) updates['description.fr'] = description.fr;
-    if (description?.ar !== undefined) updates['description.ar'] = description.ar;
+    if (slug && slug !== current.slug) {
+      const { data: conflict } = await db.from('resources').select('id').eq('slug', slug).neq('id', id).maybeSingle();
+      if (conflict) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
+      updates.slug = slug;
+    }
+    if (title) updates.title = mergeLocale(current.title, title);
+    if (description) updates.description = mergeLocale(current.description, description);
     if (type) {
-      const validTypes = ['lesson', 'diagram', 'simulation', 'tool', 'calculator', 'reference'];
-      if (!validTypes.includes(type)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Type invalide.');
+      if (!RESOURCE_TYPES.includes(type)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Type invalide.');
       updates.type = type;
     }
-    if (content) updates.content = content;
-    if (order !== undefined) updates.order = Number(order);
-    if (isPublished !== undefined) updates.isPublished = isPublished;
-    if (imageUrl !== undefined) updates.imageUrl = imageUrl;
-    if (tags) updates.tags = Array.isArray(tags) ? tags : [];
+    if (content !== undefined) updates.content = content || {};
+    if (order !== undefined) updates.order_num = Number(order) || 0;
+    if (isPublished !== undefined) updates.is_published = Boolean(isPublished);
+    if (imageUrl !== undefined) updates.image_url = imageUrl;
+    if (tags !== undefined) {
+      updates.tags = Array.isArray(tags) ? tags : String(tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+    }
+    if (!Object.keys(updates).length) return errorJson(res, 400, 'VALIDATION_ERROR', 'Aucun champ valide à mettre à jour.');
 
-    await db.collection('resources').updateOne({ _id: toObjectId(req.params.id) }, { $set: updates });
-    const resource = await db.collection('resources').findOne({ _id: toObjectId(req.params.id) });
-    res.json({ ok: true, resource: sanitizeDoc(resource) });
+    const { data, error: updateError } = await db.from('resources').update(updates).eq('id', id).select('*').single();
+    if (updateError) throw updateError;
+    res.json({ ok: true, resource: toResource(data) });
   } catch (error) {
     next(error);
   }
@@ -591,30 +1087,46 @@ router.put('/resources/:id', adminAuth, async (req, res, next) => {
 router.delete('/resources/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const resource = await db.collection('resources').findOne({ _id: toObjectId(req.params.id) });
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Ressource invalide.');
+    const { data: resource, error } = await db.from('resources').select('id').eq('id', id).maybeSingle();
+    if (error) throw error;
     if (!resource) return errorJson(res, 404, 'NOT_FOUND', 'Ressource non trouvée.');
-    
-    await db.collection('references').deleteMany({ resourceId: resource._id });
-    await db.collection('resources').deleteOne({ _id: resource._id });
+    const { error: deleteError } = await db.from('resources').delete().eq('id', id);
+    if (deleteError) throw deleteError;
     res.json({ ok: true, message: 'Ressource et ses références supprimées.' });
   } catch (error) {
     next(error);
   }
 });
 
+
+
+
+
 router.get('/references', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
     const { resourceId, page = 1, limit = 50 } = req.query;
-    const filter = {};
-    if (resourceId) filter.resourceId = toObjectId(resourceId);
-    
-    const skip = (Number(page) - 1) * Number(limit);
-    const [references, total] = await Promise.all([
-      db.collection('references').find(filter).sort({ order: 1 }).skip(skip).limit(Number(limit)).toArray(),
-      db.collection('references').countDocuments(filter)
-    ]);
-    res.json({ ok: true, references: references.map(sanitizeDoc), total, page: Number(page), pages: Math.ceil(total / Number(limit)) });
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(100, Math.max(1, Number(limit) || 50));
+    const from = (pageNum - 1) * limitNum;
+
+    let query = db.from('course_references').select('*', { count: 'exact' });
+    if (isUuid(resourceId)) query = query.eq('resource_id', resourceId);
+    const { data, count, error } = await query
+      .order('order_num', { ascending: true })
+      .range(from, from + limitNum - 1);
+    if (error) throw error;
+
+    const total = count || 0;
+    res.json({
+      ok: true,
+      references: (data || []).map(toReference),
+      total,
+      page: pageNum,
+      pages: Math.ceil(total / limitNum)
+    });
   } catch (error) {
     next(error);
   }
@@ -624,27 +1136,36 @@ router.post('/references', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
     const { resourceId, slug, title, type, url, description, order, isActive } = req.body || {};
-    if (!resourceId || !slug || !title?.fr || !type) return errorJson(res, 400, 'VALIDATION_ERROR', 'resourceId, slug, titre (fr) et type sont requis.');
-    if (!toObjectId(resourceId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'resourceId invalide.');
+    if (!isUuid(resourceId) || !slug || !title?.fr || !type) return errorJson(res, 400, 'VALIDATION_ERROR', 'resourceId, slug, titre (fr) et type sont requis.');
     if (!['internal', 'external'].includes(type)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Type doit être "internal" ou "external".');
     if (type === 'external' && !url) return errorJson(res, 400, 'VALIDATION_ERROR', 'URL requise pour les références externes.');
-    if (await db.collection('references').findOne({ resourceId: toObjectId(resourceId), slug })) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà pour cette ressource.');
 
-    const doc = {
-      resourceId: toObjectId(resourceId),
-      slug,
-      title: { fr: title.fr, ar: title.ar || '' },
-      type,
-      url: type === 'external' ? url : null,
-      description: { fr: description?.fr || '', ar: description?.ar || '' },
-      order: Number(order) || 0,
-      isActive: isActive !== false,
-      createdAt: new Date(),
-      updatedAt: new Date()
-    };
-    const result = await db.collection('references').insertOne(doc);
-    res.status(201).json({ ok: true, reference: sanitizeDoc({ ...doc, _id: result.insertedId }) });
+    const { data: existing } = await db
+      .from('course_references')
+      .select('id')
+      .eq('resource_id', resourceId)
+      .eq('slug', slug)
+      .maybeSingle();
+    if (existing) return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà pour cette ressource.');
+
+    const { data, error } = await db
+      .from('course_references')
+      .insert({
+        resource_id: resourceId,
+        slug,
+        title: { fr: title.fr, ar: title.ar || '' },
+        type,
+        url: type === 'external' ? url : null,
+        description: { fr: description?.fr || '', ar: description?.ar || '' },
+        order_num: Number(order) || 0,
+        is_active: isActive !== false
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    res.status(201).json({ ok: true, reference: toReference(data) });
   } catch (error) {
+    if (error && error.code === '23505') return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà pour cette ressource.');
     next(error);
   }
 });
@@ -652,28 +1173,33 @@ router.post('/references', adminAuth, async (req, res, next) => {
 router.put('/references/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
+    const id = req.params.id;
+    if (!isUuid(id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Référence invalide.');
+    const { data: current, error } = await db.from('course_references').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!current) return errorJson(res, 404, 'NOT_FOUND', 'Référence non trouvée.');
+
     const { resourceId, slug, title, type, url, description, order, isActive } = req.body || {};
-    const updates = { updatedAt: new Date() };
-    if (resourceId) {
-      if (!toObjectId(resourceId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'resourceId invalide.');
-      updates.resourceId = toObjectId(resourceId);
+    const updates = {};
+    if (resourceId !== undefined) {
+      if (!isUuid(resourceId)) return errorJson(res, 400, 'VALIDATION_ERROR', 'resourceId invalide.');
+      updates.resource_id = resourceId;
     }
     if (slug) updates.slug = slug;
-    if (title?.fr) updates['title.fr'] = title.fr;
-    if (title?.ar !== undefined) updates['title.ar'] = title.ar;
+    if (title) updates.title = mergeLocale(current.title, title);
     if (type) {
       if (!['internal', 'external'].includes(type)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Type invalide.');
       updates.type = type;
     }
     if (url !== undefined) updates.url = url;
-    if (description?.fr !== undefined) updates['description.fr'] = description.fr;
-    if (description?.ar !== undefined) updates['description.ar'] = description.ar;
-    if (order !== undefined) updates.order = Number(order);
-    if (isActive !== undefined) updates.isActive = isActive;
+    if (description) updates.description = mergeLocale(current.description, description);
+    if (order !== undefined) updates.order_num = Number(order) || 0;
+    if (isActive !== undefined) updates.is_active = Boolean(isActive);
+    if (!Object.keys(updates).length) return errorJson(res, 400, 'VALIDATION_ERROR', 'Aucun champ valide à mettre à jour.');
 
-    await db.collection('references').updateOne({ _id: toObjectId(req.params.id) }, { $set: updates });
-    const reference = await db.collection('references').findOne({ _id: toObjectId(req.params.id) });
-    res.json({ ok: true, reference: sanitizeDoc(reference) });
+    const { data, error: updateError } = await db.from('course_references').update(updates).eq('id', id).select('*').single();
+    if (updateError) throw updateError;
+    res.json({ ok: true, reference: toReference(data) });
   } catch (error) {
     next(error);
   }
@@ -682,35 +1208,65 @@ router.put('/references/:id', adminAuth, async (req, res, next) => {
 router.delete('/references/:id', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    await db.collection('references').deleteOne({ _id: toObjectId(req.params.id) });
+    if (!isUuid(req.params.id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Référence invalide.');
+    const { error } = await db.from('course_references').delete().eq('id', req.params.id);
+    if (error) throw error;
     res.json({ ok: true, message: 'Référence supprimée.' });
   } catch (error) {
     next(error);
   }
 });
 
+
+
+
+
 router.get('/stats/quiz', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
     const { quizId, days = 30 } = req.query;
-    const filter = { createdAt: { $gte: new Date(Date.now() - Number(days) * 24 * 60 * 60 * 1000) } };
-    if (quizId) filter.quizId = toObjectId(quizId);
-    
-    const results = await db.collection('quiz_results').find(filter).toArray();
-    
+    const since = new Date(Date.now() - Number(days) * 24 * 60 * 60 * 1000).toISOString();
+
+    let query = db.from('quiz_results').select('*').gte('created_at', since);
+    if (isUuid(quizId)) query = query.eq('quiz_id', quizId);
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const results = data || [];
     const totalAttempts = results.length;
-    const uniqueUsers = new Set(results.map(r => r.userId?.toString()).filter(Boolean)).size;
-    const avgScore = results.length ? Math.round(results.reduce((sum, r) => sum + (r.percentage || 0), 0) / results.length) : 0;
-    const passRate = results.length ? Math.round(results.filter(r => r.passed).length / results.length * 100) : 0;
-    
-    const byQuiz = await db.collection('quiz_results').aggregate([
-      { $match: filter },
-      { $group: { _id: '$quizId', count: { $sum: 1 }, avgScore: { $avg: '$percentage' }, passRate: { $avg: { $cond: ['$passed', 1, 0] } } } },
-      { $lookup: { from: 'quizzes', localField: '_id', foreignField: '_id', as: 'quiz' } },
-      { $unwind: '$quiz' },
-      { $project: { quizSlug: '$quiz.slug', quizTitle: '$quiz.title.fr', count: 1, avgScore: { $round: ['$avgScore', 1] }, passRate: { $round: [{ $multiply: ['$passRate', 100] }, 1] } } }
-    ]).toArray();
-    
+    const uniqueUsers = new Set(results.map((row) => row.user_id).filter(Boolean)).size;
+    const avgScore = totalAttempts ? Math.round(results.reduce((sum, row) => sum + (Number(row.percentage) || 0), 0) / totalAttempts) : 0;
+    const passRate = totalAttempts ? Math.round((results.filter((row) => row.passed).length / totalAttempts) * 100) : 0;
+
+    const groups = new Map();
+    for (const row of results) {
+      if (!row.quiz_id) continue;
+      const entry = groups.get(row.quiz_id) || { count: 0, sum: 0, passed: 0 };
+      entry.count += 1;
+      entry.sum += Number(row.percentage) || 0;
+      if (row.passed) entry.passed += 1;
+      groups.set(row.quiz_id, entry);
+    }
+
+    const quizIds = [...groups.keys()];
+    const quizMap = new Map();
+    if (quizIds.length) {
+      const { data: quizzes } = await db.from('quizzes').select('id, slug, title').in('id', quizIds);
+      for (const quiz of quizzes || []) quizMap.set(quiz.id, quiz);
+    }
+
+    const byQuiz = [...groups.entries()].map(([id, entry]) => {
+      const quiz = quizMap.get(id);
+      return {
+        _id: id,
+        quizSlug: quiz?.slug || '',
+        quizTitle: textOf(quiz?.title) || '',
+        count: entry.count,
+        avgScore: Math.round((entry.sum / entry.count) * 10) / 10,
+        passRate: Math.round((entry.passed / entry.count) * 1000) / 10
+      };
+    });
+
     res.json({ ok: true, stats: { totalAttempts, uniqueUsers, avgScore, passRate, byQuiz } });
   } catch (error) {
     next(error);
@@ -721,25 +1277,360 @@ router.get('/stats/users', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
     const { days = 30 } = req.query;
-    const since = new Date(Date.now() - Number(days) * 24 * 60 * 60 * 1000);
-    
-    const [totalUsers, activeUsers, newUsers] = await Promise.all([
-      db.collection('users').countDocuments(),
-      db.collection('users').countDocuments({ lastActive: { $gte: since } }),
-      db.collection('users').countDocuments({ createdAt: { $gte: since } })
+    const since = new Date(Date.now() - Number(days) * 24 * 60 * 60 * 1000).toISOString();
+
+    const [totalUsersRes, activeUsersRes, newUsersRes, resultsRes] = await Promise.all([
+      db.from('users').select('id', { count: 'exact', head: true }),
+      db.from('users').select('id', { count: 'exact', head: true }).gte('last_active', since),
+      db.from('users').select('id', { count: 'exact', head: true }).gte('created_at', since),
+      db.from('quiz_results').select('user_id, percentage').gte('created_at', since).not('user_id', 'is', null)
     ]);
-    
-    const topUsers = await db.collection('quiz_results').aggregate([
-      { $match: { createdAt: { $gte: since }, userId: { $exists: true } } },
-      { $group: { _id: '$userId', attempts: { $sum: 1 }, avgScore: { $avg: '$percentage' }, bestScore: { $max: '$percentage' } } },
-      { $sort: { attempts: -1 } },
-      { $limit: 10 },
-      { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'user' } },
-      { $unwind: '$user' },
-      { $project: { name: '$user.name', email: '$user.email', attempts: 1, avgScore: { $round: ['$avgScore', 1] }, bestScore: 1 } }
-    ]).toArray();
-    
-    res.json({ ok: true, stats: { totalUsers, activeUsers, newUsers, topUsers } });
+    for (const r of [totalUsersRes, activeUsersRes, newUsersRes, resultsRes]) if (r.error) throw r.error;
+
+    const groups = new Map();
+    for (const row of resultsRes.data || []) {
+      const entry = groups.get(row.user_id) || { attempts: 0, sum: 0, best: 0 };
+      entry.attempts += 1;
+      entry.sum += Number(row.percentage) || 0;
+      entry.best = Math.max(entry.best, Number(row.percentage) || 0);
+      groups.set(row.user_id, entry);
+    }
+
+    const topIds = [...groups.entries()].sort((a, b) => b[1].attempts - a[1].attempts).slice(0, 10).map(([id]) => id);
+    const userMap = new Map();
+    if (topIds.length) {
+      const { data: users } = await db.from('users').select('id, name, email').in('id', topIds);
+      for (const user of users || []) userMap.set(user.id, user);
+    }
+
+    const topUsers = topIds.map((id) => {
+      const entry = groups.get(id);
+      const user = userMap.get(id);
+      return {
+        name: user?.name || 'Utilisateur supprimé',
+        email: user?.email || '',
+        attempts: entry.attempts,
+        avgScore: Math.round((entry.sum / entry.attempts) * 10) / 10,
+        bestScore: entry.best
+      };
+    });
+
+    res.json({
+      ok: true,
+      stats: {
+        totalUsers: totalUsersRes.count || 0,
+        activeUsers: activeUsersRes.count || 0,
+        newUsers: newUsersRes.count || 0,
+        topUsers
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/dashboard', adminAuth, async (_req, res, next) => {
+  try {
+    const db = getDatabase();
+    const [coursesRes, quizzesRes, pagesRes, usersRes, recentCoursesRes, recentEventsRes] = await Promise.all([
+      db.from('courses').select('id', { count: 'exact', head: true }),
+      db.from('quizzes').select('id', { count: 'exact', head: true }),
+      db.from('pages').select('id', { count: 'exact', head: true }),
+      db.from('users').select('id', { count: 'exact', head: true }),
+      db.from('courses').select('*').order('created_at', { ascending: false }).limit(5),
+      db.from('learning_events').select('*').order('created_at', { ascending: false }).limit(10)
+    ]);
+    for (const r of [coursesRes, quizzesRes, pagesRes, usersRes, recentCoursesRes, recentEventsRes]) if (r.error) throw r.error;
+
+    res.json({
+      ok: true,
+      stats: {
+        totalCourses: coursesRes.count || 0,
+        totalQuizzes: quizzesRes.count || 0,
+        totalPages: pagesRes.count || 0,
+        totalUsers: usersRes.count || 0
+      },
+      recentCourses: (recentCoursesRes.data || []).map(toCourse),
+      recentActivities: (recentEventsRes.data || []).map((row) => ({
+        id: row.id,
+        sessionId: row.session_id,
+        eventType: row.event_type,
+        section: row.section,
+        createdAt: row.created_at
+      }))
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+function parsePagination(query, defaultLimit = 20, maxLimit = 100) {
+  const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
+  const limit = Math.min(maxLimit, Math.max(1, Number.parseInt(query.limit, 10) || defaultLimit));
+  return { page, limit, from: (page - 1) * limit, to: page * limit - 1 };
+}
+
+router.get('/overview', adminAuth, async (_req, res, next) => {
+  try {
+    const db = getDatabase();
+    const since7 = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const since30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    const [
+      usersRes, adminsRes, suspendedRes, newUsers7Res, activeUsers7Res,
+      coursesRes, publishedCoursesRes, quizzesRes, publishedQuizzesRes,
+      questionsRes, resultsRes, attempts30Res, passed30Res, averageRes,
+      recentResultsRes, topLearnersRes, recentUsersRes, recentCoursesRes, activityRes
+    ] = await Promise.all([
+      db.from('users').select('id', { count: 'exact', head: true }),
+      db.from('users').select('id', { count: 'exact', head: true }).eq('role', 'admin'),
+      db.from('users').select('id', { count: 'exact', head: true }).eq('suspended', true),
+      db.from('users').select('id', { count: 'exact', head: true }).gte('created_at', since7),
+      db.from('users').select('id', { count: 'exact', head: true }).gte('last_active', since7),
+      db.from('courses').select('id', { count: 'exact', head: true }),
+      db.from('courses').select('id', { count: 'exact', head: true }).eq('status', 'published'),
+      db.from('quizzes').select('id', { count: 'exact', head: true }),
+      db.from('quizzes').select('id', { count: 'exact', head: true }).eq('status', 'published'),
+      db.from('questions').select('id', { count: 'exact', head: true }),
+      db.from('quiz_results').select('id', { count: 'exact', head: true }),
+      db.from('quiz_results').select('id', { count: 'exact', head: true }).gte('created_at', since30),
+      db.from('quiz_results').select('id', { count: 'exact', head: true }).gte('created_at', since30).eq('passed', true),
+      db.from('quiz_results').select('percentage'),
+      db.from('quiz_results').select('*').order('created_at', { ascending: false }).limit(5),
+      db.from('users').select('*').neq('role', 'admin').order('xp', { ascending: false }).limit(5),
+      db.from('users').select('*').order('created_at', { ascending: false }).limit(5),
+      db.from('courses').select('*').order('created_at', { ascending: false }).limit(5),
+      db.from('quiz_results').select('created_at, passed').gte('created_at', since30)
+    ]);
+
+    for (const r of [
+      usersRes, adminsRes, suspendedRes, newUsers7Res, activeUsers7Res,
+      coursesRes, publishedCoursesRes, quizzesRes, publishedQuizzesRes,
+      questionsRes, resultsRes, attempts30Res, passed30Res, averageRes,
+      recentResultsRes, topLearnersRes, recentUsersRes, recentCoursesRes, activityRes
+    ]) {
+      if (r.error) throw r.error;
+    }
+
+    const users = usersRes.count || 0;
+    const admins = adminsRes.count || 0;
+    const percentages = (averageRes.data || []).map((row) => Number(row.percentage) || 0);
+    const averageScore = percentages.length
+      ? Math.round((percentages.reduce((sum, value) => sum + value, 0) / percentages.length) * 10) / 10
+      : 0;
+
+    const recentResults = recentResultsRes.data || [];
+    const resultUserIds = [...new Set(recentResults.map((row) => row.user_id).filter(Boolean))];
+    const userMap = new Map();
+    if (resultUserIds.length) {
+      const { data: resultUsers } = await db.from('users').select('id, name, email').in('id', resultUserIds);
+      for (const user of resultUsers || []) userMap.set(user.id, user);
+    }
+
+    const activityMap = new Map();
+    for (const row of activityRes.data || []) {
+      if (!row.created_at) continue;
+      const day = String(row.created_at).slice(0, 10);
+      const entry = activityMap.get(day) || { _id: day, attempts: 0, passed: 0 };
+      entry.attempts += 1;
+      if (row.passed) entry.passed += 1;
+      activityMap.set(day, entry);
+    }
+
+    res.json({
+      ok: true,
+      stats: {
+        users,
+        students: Math.max(0, users - admins),
+        admins,
+        suspended: suspendedRes.count || 0,
+        newUsers7: newUsers7Res.count || 0,
+        activeUsers7: activeUsers7Res.count || 0,
+        courses: coursesRes.count || 0,
+        publishedCourses: publishedCoursesRes.count || 0,
+        quizzes: quizzesRes.count || 0,
+        publishedQuizzes: publishedQuizzesRes.count || 0,
+        questions: questionsRes.count || 0,
+        results: resultsRes.count || 0,
+        attempts30: attempts30Res.count || 0,
+        passed30: passed30Res.count || 0,
+        averageScore
+      },
+      recentResults: recentResults.map((row) => ({
+        id: row.id,
+        quizTitle: textOf(row.quiz_title),
+        percentage: row.percentage || 0,
+        passed: row.passed === true,
+        createdAt: row.created_at,
+        userName: userMap.get(row.user_id)?.name || 'Utilisateur supprimé',
+        userEmail: userMap.get(row.user_id)?.email || ''
+      })),
+      topLearners: (topLearnersRes.data || []).map(toUser),
+      recentUsers: (recentUsersRes.data || []).map(toUser),
+      recentCourses: (recentCoursesRes.data || []).map(toCourse),
+      activity: [...activityMap.values()].sort((a, b) => a._id.localeCompare(b._id))
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/results', adminAuth, async (req, res, next) => {
+  try {
+    const db = getDatabase();
+    const { page, limit } = parsePagination(req.query, 20, 100);
+    const { search, quizId, passed, from, to } = req.query;
+
+    let query = db.from('quiz_results').select('*', { count: 'exact' });
+    if (isUuid(quizId)) query = query.eq('quiz_id', quizId);
+    if (passed === 'true') query = query.eq('passed', true);
+    if (passed === 'false') query = query.eq('passed', false);
+    if (from) query = query.gte('created_at', new Date(from).toISOString());
+    if (to) query = query.lte('created_at', new Date(to).toISOString());
+
+
+    const { data, count, error } = search
+      ? await query.order('created_at', { ascending: false }).limit(1000)
+      : await query.order('created_at', { ascending: false }).range((page - 1) * limit, page * limit - 1);
+    if (error) throw error;
+
+    const rows = data || [];
+    const userIds = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
+    const quizIds = [...new Set(rows.map((row) => row.quiz_id).filter(Boolean))];
+
+    const [usersRes, quizzesRes] = await Promise.all([
+      userIds.length ? db.from('users').select('id, name, email').in('id', userIds) : { data: [] },
+      quizIds.length ? db.from('quizzes').select('id, title').in('id', quizIds) : { data: [] }
+    ]);
+    for (const r of [usersRes, quizzesRes]) if (r.error) throw r.error;
+
+    const userMap = new Map((usersRes.data || []).map((row) => [row.id, row]));
+    const quizMap = new Map((quizzesRes.data || []).map((row) => [row.id, row]));
+
+    let mapped = rows.map((row) => {
+      const quiz = row.quiz_id ? quizMap.get(row.quiz_id) : null;
+      const user = row.user_id ? userMap.get(row.user_id) : null;
+      return {
+        id: row.id,
+        quizTitle: textOf(quiz?.title) || textOf(row.quiz_title) || 'Quiz supprimé',
+        quizSlug: row.quiz_slug || '',
+        score: row.score || 0,
+        maxScore: row.max_score || row.total || 0,
+        percentage: row.percentage || 0,
+        passed: row.passed === true,
+        correctAnswers: row.correct_answers || 0,
+        questionCount: row.question_count || 0,
+        timeTaken: row.time_taken || 0,
+        createdAt: row.created_at,
+        userName: user?.name || 'Utilisateur supprimé',
+        userEmail: user?.email || ''
+      };
+    });
+
+    const total = search ? mapped.length : (count || 0);
+    if (search) {
+      const needle = String(search).toLowerCase();
+      mapped = mapped.filter((row) => `${row.userName} ${row.userEmail} ${row.quizTitle}`.toLowerCase().includes(needle));
+    }
+    const results = search ? mapped.slice((page - 1) * limit, page * limit) : mapped;
+
+    res.json({
+      ok: true,
+      results,
+      total: search ? mapped.length : total,
+      page,
+      pages: Math.max(1, Math.ceil((search ? mapped.length : total) / limit)),
+      limit
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/results/:id', adminAuth, async (req, res, next) => {
+  try {
+    const db = getDatabase();
+    if (!isUuid(req.params.id)) return errorJson(res, 400, 'VALIDATION_ERROR', 'Invalid result id.');
+
+    const { data: row, error } = await db.from('quiz_results').select('*').eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!row) return errorJson(res, 404, 'NOT_FOUND', 'Result not found.');
+
+    const [userRes, quizRes] = await Promise.all([
+      row.user_id ? db.from('users').select('id, name, email').eq('id', row.user_id).maybeSingle() : { data: null },
+      row.quiz_id ? db.from('quizzes').select('title, slug').eq('id', row.quiz_id).maybeSingle() : { data: null }
+    ]);
+
+    const result = toQuizResult(row);
+    res.json({
+      ok: true,
+      result: {
+        ...result,
+        quizTitle: textOf(quizRes.data?.title) || textOf(result.quizTitle),
+        userName: userRes.data?.name || 'Utilisateur supprimé',
+        userEmail: userRes.data?.email || ''
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/rankings', adminAuth, async (req, res, next) => {
+  try {
+    const db = getDatabase();
+    const { page, limit, from, to } = parsePagination(req.query, 20, 100);
+    const { search } = req.query;
+
+    let query = db.from('users').select('*', { count: 'exact' });
+    if (req.query.status === 'students') query = query.neq('role', 'admin');
+    else if (req.query.status === 'admins') query = query.eq('role', 'admin');
+    if (search) {
+      const q = escapeLike(search);
+      if (q) query = query.or(`name.ilike.%${q}%,email.ilike.%${q}%`);
+    }
+
+    const { data, count, error } = await query
+      .order('xp', { ascending: false })
+      .order('average_quiz_percentage', { ascending: false })
+      .order('name', { ascending: true })
+      .range(from, to);
+    if (error) throw error;
+
+    const total = count || 0;
+    res.json({
+      ok: true,
+      rankings: (data || []).map((row, index) => ({
+        position: from + index + 1,
+        ...toUser(row),
+        stats: row.stats || {},
+        averageQuizPercentage: Number(row.average_quiz_percentage) || 0
+      })),
+      total,
+      page,
+      pages: Math.max(1, Math.ceil(total / limit)),
+      limit
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/settings/gamification', adminAuth, async (_req, res, next) => {
+  try {
+    const db = getDatabase();
+    const settings = await getGamificationSettings(db);
+    res.json({ ok: true, settings });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/settings/gamification', adminAuth, async (req, res, next) => {
+  try {
+    const db = getDatabase();
+    const settings = await saveGamificationSettings(db, req.body || {});
+    res.json({ ok: true, settings });
   } catch (error) {
     next(error);
   }

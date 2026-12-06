@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark" data-api-base="">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cours — Inside the Computer</title>
+  <meta name="description" content="Catalogue des cours et quiz de la plateforme Inside the Computer.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/animations.css?v=4">
+  <link rel="stylesheet" href="css/responsive.css?v=4">
+  <link rel="stylesheet" href="css/pages.css?v=1">
+  <link rel="stylesheet" href="css/theme.css?v=5">
+  <script src="js/boot.js?v=4"></script>
+</head>
+<body>
+  <div id="site-shell"></div>
+  <main id="main-content" class="page-main" tabindex="-1">
+    <div class="container">
+      <header class="page-hero">
+        <p class="page-eyebrow">Catalogue</p>
+        <h1 class="page-title">Cours et quiz</h1>
+        <p class="page-lead">Parcourez les cours publiés, suivez votre progression et testez vos connaissances avec des quiz corrigés côté serveur.</p>
+      </header>
+
+      <div class="page-toolbar">
+        <input type="search" id="course-search" class="page-input" placeholder="Rechercher un cours ou un quiz…" autocomplete="off">
+        <button type="button" class="chip is-active" data-filter="all">Tout</button>
+        <button type="button" class="chip" data-filter="beginner">Débutant</button>
+        <button type="button" class="chip" data-filter="intermediate">Intermédiaire</button>
+        <button type="button" class="chip" data-filter="advanced">Avancé</button>
+      </div>
+
+      <section aria-labelledby="courses-title" style="margin-bottom:38px">
+        <h2 id="courses-title" class="page-title" style="font-size:1.5rem;margin-bottom:18px">Cours</h2>
+        <div id="course-grid" class="card-grid" aria-live="polite"></div>
+      </section>
+
+      <section aria-labelledby="quizzes-title">
+        <h2 id="quizzes-title" class="page-title" style="font-size:1.5rem;margin-bottom:18px">Quiz</h2>
+        <div id="quiz-grid" class="card-grid" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="js/courses-page.js?v=3"></script>
+</body>
+</html>

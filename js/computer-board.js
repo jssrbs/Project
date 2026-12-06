@@ -1,6 +1,3 @@
-
-
-
 export function boardMarkup() {
   return `
   <svg class="anatomy__svg" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet" focusable="false">

@@ -1,4 +1,4 @@
-import { trackQuizResult } from './backend-api.js';
+import { trackQuizResult, getQuizzes } from './backend-api.js';
 import { t, onLanguageChange, applyTranslations } from './translations.js';
 
 let state = null;
@@ -6,6 +6,38 @@ let state = null;
 function getQuizData() { return t('modules.quiz') || {}; }
 function getRecap() { const r = t('synthese.recap'); return Array.isArray(r) ? r : []; }
 function getRecapTitle() { const v = t('synthese.recapTitle'); return typeof v === 'string' ? v : 'Récapitulatif'; }
+
+async function loadPublishedQuizzes() {
+  if (!state || state.quizzesLoaded) return;
+  state.quizzesLoaded = true;
+  try {
+    const res = await getQuizzes();
+    if (!state) return;
+    state.dbQuizzes = res?.ok && Array.isArray(res.quizzes) ? res.quizzes : [];
+    if (state.phase === 'intro' && state.dbQuizzes.length) render();
+  } catch (_) {
+
+    if (state) state.dbQuizzes = [];
+  }
+}
+
+function quizTitle(quiz) {
+  return quiz?.title?.fr || quiz?.slug || 'Quiz';
+}
+
+function renderPublishedQuizzes(quizzes) {
+  return create('section', { class: 'recap quiz-db' }, [
+    create('h3', { class: 'recap__title', text: 'Quiz publiés' }),
+    create('div', { class: 'quiz-db-list' }, quizzes.map((quiz, index) => create('a', {
+      class: 'quiz-db-item',
+      href: `/quiz?slug=${encodeURIComponent(quiz.slug)}`
+    }, [
+      create('span', { class: 'recap-item__n', text: String(index + 1).padStart(2, '0') }),
+      create('span', { class: 'quiz-db-item__title', text: quizTitle(quiz) }),
+      create('span', { class: 'quiz-db-item__meta', text: `${quiz.questionCount ?? 0} question${(quiz.questionCount ?? 0) > 1 ? 's' : ''}` })
+    ])))
+  ]);
+}
 
 function create(tag, attrs = {}, children = []) {
   const el = document.createElement(tag);
@@ -66,6 +98,7 @@ function render() {
         ])))
       ]));
     }
+    if (s.dbQuizzes?.length) body.append(renderPublishedQuizzes(s.dbQuizzes));
   } else if (s.phase === 'question') {
     const item = questions[s.index];
     if (!item) { s.phase = 'complete'; render(); return; }
@@ -158,7 +191,7 @@ function render() {
       create('p', { class: 'quiz-live sr-only', 'aria-live': 'polite', text: summary })
     ]));
   }
-  try { applyTranslations(body); } catch (_) { /* keep the rendered interface usable */ }
+  try { applyTranslations(body); } catch (_) {  }
 }
 
 export function initQuizLab(root) {
@@ -166,10 +199,11 @@ export function initQuizLab(root) {
   if (state?.root === root) return { root, destroy: destroyQuizLab };
   destroyQuizLab();
   const body = root.querySelector('#quiz-lab-body') || root.querySelector('.lab-frame__body') || root;
-  state = { root, body, phase: 'intro', index: 0, score: 0, total: 0, answered: false, choice: null, feedback: '', hintOpen: false, unsub: null };
+  state = { root, body, phase: 'intro', index: 0, score: 0, total: 0, answered: false, choice: null, feedback: '', hintOpen: false, unsub: null, dbQuizzes: [], quizzesLoaded: false };
   root.classList.add('lab-frame--mounted');
   root.dataset.moduleState = 'mounted';
   render();
+  loadPublishedQuizzes();
   state.unsub = onLanguageChange(() => { if (state?.root) render(); });
   return { root, destroy: destroyQuizLab };
 }

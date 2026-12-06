@@ -5,8 +5,8 @@ export const fr = {
   },
   a11y: { skip: "Aller au contenu", nav: "Navigation principale", openMenu: "Ouvrir le menu", closeMenu: "Fermer le menu" },
   brand: { name: "Inside the Computer", tagline: "Laboratoire numérique interactif" },
-  nav: { home: "Accueil", decouvrir: "Découvrir", circulation: "Circulation", binaire: "Binaire", images: "Images", video: "Vidéo", synthese: "Synthése" },
-  common: { next: "Section suivante", back: "Retour", previous: "Précédent", play: "Lecture", pause: "Pause", restart: "Recommencer", reset: "Réinitialiser", step: "Étape", interactive: "Interactif", explore: "Explorer", select: "Sélectionner" },
+  nav: { home: "Accueil", decouvrir: "Découvrir", circulation: "Circulation", binaire: "Binaire", images: "Images", video: "Vidéo", synthese: "Synthèse" },
+  common: { next: "Section suivante", back: "Retour", previous: "Précédent", play: "Lecture", pause: "Pause", restart: "Recommencer", reset: "Réinitialiser", step: "Étape", interactive: "Interactif", explore: "Explorer", select: "Sélectionner", yes: "Oui", no: "Non" },
   home: {
     kicker: "Projet universitaire — Parcours d'apprentissage",
     title: "Comprendre le fonctionnement d'un ordinateur",
@@ -123,7 +123,34 @@ export const fr = {
     }
   },
   footer: { line: "Inside the Computer — parcours interactif sur le fonctionnement d'un ordinateur.", note: "Projet éducatif en HTML, CSS et JavaScript." },
-  noscript: { title: "JavaScript est requis.", body: "Ce parcours utilise JavaScript pour la navigation et les activités interactives." }
+  noscript: { title: "JavaScript est requis.", body: "Ce parcours utilise JavaScript pour la navigation et les activités interactives." },
+  admin: {
+    tabs: { dashboard: "Tableau de bord", users: "Utilisateurs", categories: "Catégories", quizzes: "Quiz", questions: "Questions", courses: "Cours", sections: "Sections", resources: "Ressources", references: "Références", stats: "Statistiques" },
+    addNew: "Ajouter", backToList: "Retour à la liste", searchPlaceholder: "Rechercher…",
+    quickActions: "Actions rapides",
+    actions: { manageUsers: "Gérer les utilisateurs", manageQuizzes: "Gérer les quiz", manageCourses: "Gérer les cours", manageResources: "Gérer les ressources", edit: "Modifier", delete: "Supprimer", questions: "Voir les questions", sections: "Voir les sections", resources: "Voir les ressources", references: "Voir les références", actions: "Actions" },
+    empty: "Aucun élément trouvé.", confirm: { delete: "Supprimer cet élément ?" },
+    toast: { saved: "Enregistré.", deleted: "Supprimé." },
+    accessDenied: "Accès réservé aux administrateurs.",
+    stats: {
+      totalUsers: "Utilisateurs totaux", activeUsers: "Actifs (30 j)", newUsers: "Nouveaux (30 j)",
+      totalAttempts: "Tentatives de quiz", avgScore: "Score moyen", passRate: "Taux de réussite",
+      quizStats: "Statistiques des quiz", userStats: "Statistiques utilisateurs",
+      totalAttempts: "Tentatives totales", uniqueUsers: "Utilisateurs uniques",
+      byQuiz: "Par quiz", topUsers: "Meilleurs utilisateurs",
+      quiz: "Quiz", attempts: "Tentatives", bestScore: "Meilleur score",
+      loadError: "Erreur lors du chargement des statistiques."
+    },
+    users: { name: "Nom", email: "E-mail", role: "Rôle", lang: "Langue", created: "Créé le", lastActive: "Dernière activité", admin: "Administrateur", user: "Utilisateur" },
+    categories: { slug: "Slug", title: "Titre", titleFr: "Titre (fr)", titleAr: "Titre (ar)", descFr: "Description (fr)", descAr: "Description (ar)", icon: "Icône", order: "Ordre", active: "Actif", isActive: "Actif", yes: "Oui", no: "Non" },
+    quizzes: { slug: "Slug", title: "Titre", titleFr: "Titre (fr)", titleAr: "Titre (ar)", descFr: "Description (fr)", descAr: "Description (ar)", category: "Catégorie", difficulty: "Difficulté", timeLimit: "Limite de temps", passingScore: "Score de passage", active: "Actif", isActive: "Actif", facile: "Facile", moyen: "Moyen", difficile: "Difficile" },
+    questions: { text: "Texte", textFr: "Question (fr)", textAr: "Question (ar)", type: "Type", options: "Options", optionsHelp: "Tableau JSON des options de réponse.", explanationFr: "Explication (fr)", explanationAr: "Explication (ar)", order: "Ordre", imageUrl: "URL image", points: "Points", image: "Image", selectQuiz: "Sélectionnez un quiz pour voir ses questions.", qcm: "QCM", vrai_faux: "Vrai / Faux", ordre: "Ordre", correspondance: "Correspondance" },
+    courses: { slug: "Slug", title: "Titre", titleFr: "Titre (fr)", titleAr: "Titre (ar)", descFr: "Description (fr)", descAr: "Description (ar)", thumbnail: "Vignette", order: "Ordre", published: "Publié", isPublished: "Publié", selectCourse: "Sélectionnez un cours pour voir ses sections." },
+    sections: { slug: "Slug", title: "Titre", titleFr: "Titre (fr)", titleAr: "Titre (ar)", descFr: "Description (fr)", descAr: "Description (ar)", duration: "Durée (min)", order: "Ordre", published: "Publié", isPublished: "Publié", course: "Cours", quizzes: "Quiz associés", duration: "Durée" },
+    resources: { slug: "Slug", title: "Titre", titleFr: "Titre (fr)", titleAr: "Titre (ar)", descFr: "Description (fr)", descAr: "Description (ar)", type: "Type", content: "Contenu (JSON)", contentHelp: "Contenu structuré de la ressource.", order: "Ordre", published: "Publié", isPublished: "Publié", section: "Section", imageUrl: "URL image", tags: "Étiquettes", lesson: "Leçon", diagram: "Diagramme", simulation: "Simulation", tool: "Outil", calculator: "Calculatrice", reference: "Référence" },
+    references: { slug: "Slug", title: "Titre", titleFr: "Titre (fr)", titleAr: "Titre (ar)", type: "Type", url: "URL", descFr: "Description (fr)", descAr: "Description (ar)", order: "Ordre", active: "Actif", isActive: "Actif", resource: "Ressource", internal: "Interne", external: "Externe" },
+    forms: { editCourse: "Modifier le cours", createCourse: "Créer un cours", editQuiz: "Modifier le quiz", createQuiz: "Créer un quiz", editQuestion: "Modifier la question", createQuestion: "Créer une question", editPage: "Modifier la page", createPage: "Créer une page", editUser: "Modifier l'utilisateur", createUser: "Créer un utilisateur", editCategory: "Modifier la catégorie", createCategory: "Créer une catégorie", editSection: "Modifier la section", createSection: "Créer une section", editResource: "Modifier la ressource", createResource: "Créer une ressource", editReference: "Modifier la référence", createReference: "Créer une référence" }
+  }
 };
 
 fr.computer = {

@@ -1,8 +1,10 @@
-import { trackSectionView } from './backend-api.js';
+import { trackSectionView } from './backend-api.js?v=2';
 import { initTranslations, t } from './translations.js';
-import { initNavigation, getCurrentView } from './navigation.js';
+import { initNavigation, getCurrentView, navigateTo } from './navigation.js';
 import { initExperience } from './experience.js';
-import { initAiTutor } from './ai-tutor.js';
+import { initAuthUI, getAuthUser } from './auth-ui.js?v=4';
+import { initSearch, persistQuery, searchQuery } from './search.js?v=2';
+import { initSearchResults, isSearchResultsPage, showSearchResults } from './search-results.js?v=2';
 
 const labLoaders = {
   decouvrir: () => import('./computer.js').then((m) => m.initComputerLab),
@@ -10,7 +12,7 @@ const labLoaders = {
   binaire: () => import('./binary.js').then((m) => m.initBinaryLab),
   images: () => import('./image-simulator.js').then((m) => m.initImageLab),
   video: () => import('./video-simulator.js').then((m) => m.initVideoLab),
-  synthese: () => import('./quiz.js').then((m) => m.initQuizLab)
+  synthese: () => import('./quiz.js?v=2').then((m) => m.initQuizLab)
 };
 
 const PENDING = Symbol('pending');
@@ -40,18 +42,26 @@ async function mountView(view) {
 function init() {
   document.documentElement.classList.add('js');
   initTranslations();
+
+  if (isSearchResultsPage()) {
+    try { initNavigation(); } catch (error) { console.error('Navigation init error:', error); }
+    try { initAuthUI(); } catch (error) { console.error('Auth UI init error:', error); }
+    try { initSearch(); } catch (error) { console.error('Search init error:', error); }
+    try { initSearchResults(); } catch (error) { console.error('Search results init error:', error); }
+    showSearchResults();
+    document.documentElement.classList.add('is-ready');
+    return;
+  }
+
   document.addEventListener('app:navigate', (event) => {
     mountView(event.detail.view);
     trackSectionView(event.detail.view);
   });
-  initNavigation();
-  initExperience();
-  try {
-    initAiTutor();
-  } catch (error) {
-    // The assistant must never prevent the educational site from working.
-    console.error('Le tuteur IA n’a pas pu être initialisé.', error);
-  }
+  try { initNavigation(); } catch (error) { console.error('Navigation init error:', error); }
+  try { initExperience(); } catch (error) { console.error('Experience init error:', error); }
+  try { initAuthUI(); } catch (error) { console.error('Auth UI init error:', error); }
+  try { initSearch(); } catch (error) { console.error('Search init error:', error); }
+  try { initSearchResults(); } catch (error) { console.error('Search results init error:', error); }
   mountView(getCurrentView());
   trackSectionView(getCurrentView());
   document.documentElement.classList.add('is-ready');

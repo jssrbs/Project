@@ -1,0 +1,9 @@
+.env
+.env.*
+backend/.env
+**/node_modules
+.git
+.vscode
+assets/*-preview.png
+assets/binary-lab-final.png
+cookies.txt

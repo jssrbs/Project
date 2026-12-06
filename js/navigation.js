@@ -19,7 +19,25 @@ function updateDocumentTitle(view) {
   const section = document.getElementById(view);
   const heading = section?.querySelector('h1')?.textContent.replace(/\s+/g, ' ').trim();
   const brand = t('brand.name');
-  document.title = !heading || heading === brand || view === 'home' ? t('meta.title') : `${heading} — ${brand}`;
+  const metaDesc = document.querySelector('meta[name="description"]');
+  const ogTitle = document.querySelector('meta[property="og:title"]');
+  const ogDesc = document.querySelector('meta[property="og:description"]');
+  const canonical = document.querySelector('link[rel="canonical"]');
+
+  if (view === 'home' || !heading || heading === brand) {
+    document.title = t('meta.title');
+    if (metaDesc) metaDesc.setAttribute('content', t('meta.description'));
+    if (ogTitle) ogTitle.setAttribute('content', t('meta.title'));
+    if (ogDesc) ogDesc.setAttribute('content', t('meta.description'));
+    if (canonical) canonical.setAttribute('href', 'https://insidethecomputer.vercel.app/');
+  } else {
+    document.title = `${heading} — ${brand}`;
+    const desc = section?.querySelector('.view-header__lead')?.textContent.replace(/\s+/g, ' ').trim() || t('meta.description');
+    if (metaDesc) metaDesc.setAttribute('content', desc);
+    if (ogTitle) ogTitle.setAttribute('content', `${heading} — ${brand}`);
+    if (ogDesc) ogDesc.setAttribute('content', desc);
+    if (canonical) canonical.setAttribute('href', `https://insidethecomputer.vercel.app/#${view}`);
+  }
 }
 
 function updateNavState(view) {
@@ -74,7 +92,7 @@ function setMenu(open, { restoreFocus = false } = {}) {
   elements.menuToggle.setAttribute('aria-expanded', String(menuOpen));
   elements.menuToggle.setAttribute('aria-label', menuOpen ? t('a11y.closeMenu') : t('a11y.openMenu'));
   if (elements.scrim) elements.scrim.hidden = !menuOpen;
-  if (menuOpen) window.requestAnimationFrame(() => { elements.nav.querySelector('a')?.focus(); });
+  if (menuOpen) window.requestAnimationFrame(() => { (elements.navClose || elements.nav.querySelector('a'))?.focus(); });
   else if (restoreFocus) elements.menuToggle.focus();
 }
 
@@ -96,6 +114,7 @@ function handleKeydown(event) {
 
 function initMenu() {
   elements.menuToggle?.addEventListener('click', () => { setMenu(!menuOpen, { restoreFocus: true }); });
+  elements.navClose?.addEventListener('click', () => { setMenu(false, { restoreFocus: true }); });
   elements.scrim?.addEventListener('click', () => { setMenu(false, { restoreFocus: true }); });
   const desktop = window.matchMedia(DESKTOP_QUERY);
   desktop.addEventListener('change', (event) => { if (event.matches) closeMenu(); });
@@ -107,6 +126,7 @@ export function initNavigation() {
   elements = {
     nav: document.getElementById('primary-nav'),
     menuToggle: document.querySelector('[data-menu-toggle]'),
+    navClose: document.querySelector('[data-nav-close]'),
     scrim: document.querySelector('[data-nav-scrim]')
   };
   document.addEventListener('click', handleNavClick);

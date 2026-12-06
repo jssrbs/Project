@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark" data-api-base="">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Classement — Inside the Computer</title>
+  <meta name="description" content="Classement public des apprenants d'Inside the Computer, basé sur l'XP et les résultats aux quiz.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/animations.css?v=4">
+  <link rel="stylesheet" href="css/responsive.css?v=4">
+  <link rel="stylesheet" href="css/pages.css?v=1">
+  <link rel="stylesheet" href="css/theme.css?v=5">
+  <script src="js/boot.js?v=4"></script>
+</head>
+<body>
+  <div id="site-shell"></div>
+  <main id="main-content" class="page-main" tabindex="-1">
+    <div class="container">
+      <header class="page-hero">
+        <p class="page-eyebrow">Communauté</p>
+        <h1 class="page-title">Classement des apprenants</h1>
+        <p class="page-lead">Les positions sont calculées à partir de l'XP réel, puis départagées par la moyenne aux quiz et la date du dernier résultat.</p>
+      </header>
+      <div id="leaderboard-root" aria-live="polite"></div>
+    </div>
+  </main>
+  <script type="module" src="js/leaderboard-page.js?v=3"></script>
+</body>
+</html>
