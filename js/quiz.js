@@ -16,7 +16,7 @@ async function loadPublishedQuizzes() {
     state.dbQuizzes = res?.ok && Array.isArray(res.quizzes) ? res.quizzes : [];
     if (state.phase === 'intro' && state.dbQuizzes.length) render();
   } catch (_) {
-    // The built-in synthesis quiz must keep working even if the API is unavailable.
+    
     if (state) state.dbQuizzes = [];
   }
 }
@@ -191,7 +191,7 @@ function render() {
       create('p', { class: 'quiz-live sr-only', 'aria-live': 'polite', text: summary })
     ]));
   }
-  try { applyTranslations(body); } catch (_) { /* keep the rendered interface usable */ }
+  try { applyTranslations(body); } catch (_) {  }
 }
 
 export function initQuizLab(root) {

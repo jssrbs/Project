@@ -1,8 +1,5 @@
-// Row <-> API mapping helpers.
-//
-// Database columns are snake_case; the public API consumed by the frontend is
-// camelCase. Keeping the mapping in one place avoids leaking column names and
-// lets the query layer stay readable.
+
+
 
 function textOf(value) {
   if (!value) return '';

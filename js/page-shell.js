@@ -1,6 +1,5 @@
-// Shared public page shell for the catalogue, quiz, profile and leaderboard
-// pages. Injects the same header/auth markup used by index.html so the
-// existing auth-ui module keeps working without duplicating 200 lines of HTML.
+
+
 
 const HEADER = `
 <a class="skip-link" href="#main-content">Aller au contenu</a>

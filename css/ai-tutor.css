@@ -1,8 +1,4 @@
-/* ==========================================================================
-   Tuteur IA — assistant pédagogique flottant
-   Reprend l'identité visuelle du site : bleu nuit, cyan, typographie Archivo,
-   et un rendu « panneau de laboratoire » cohérent avec .lab-frame.
-   ========================================================================== */
+
 
 .ai-tutor {
   --ai-panel-width: 400px;
@@ -16,7 +12,7 @@
   color: var(--text);
 }
 
-/* --- Launcher ------------------------------------------------------------ */
+
 
 .ai-tutor__launcher {
   position: fixed;
@@ -83,12 +79,12 @@
   pointer-events: none;
 }
 
-/* --- Panel --------------------------------------------------------------- */
+
 
 .ai-tutor__panel {
   position: fixed;
   inset-block-end: calc(var(--ai-gutter) + env(safe-area-inset-bottom, 0px));
-  /* Physical anchoring: the panel must stay above the launcher even in RTL. */
+  
   right: var(--ai-gutter);
   left: auto;
   display: flex;
@@ -122,7 +118,7 @@
   pointer-events: auto;
 }
 
-/* --- Header -------------------------------------------------------------- */
+
 
 .ai-tutor__header {
   display: flex;
@@ -203,7 +199,7 @@
   height: 16px;
 }
 
-/* --- Conversation -------------------------------------------------------- */
+
 
 .ai-tutor__body {
   display: flex;
@@ -236,7 +232,7 @@
   border-radius: 999px;
 }
 
-/* Welcome */
+
 .ai-tutor__welcome {
   display: grid;
   gap: 12px;
@@ -306,7 +302,7 @@
   transform: none;
 }
 
-/* Messages */
+
 .ai-msg {
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr);
@@ -409,7 +405,7 @@
   unicode-bidi: embed;
 }
 
-/* Typing indicator */
+
 .ai-typing {
   display: inline-flex;
   align-items: center;
@@ -440,7 +436,7 @@
   animation-delay: 0.3s;
 }
 
-/* Error state */
+
 .ai-error {
   display: grid;
   gap: 8px;
@@ -492,7 +488,7 @@
   height: 13px;
 }
 
-/* --- Composer ------------------------------------------------------------ */
+
 
 .ai-tutor__composer {
   flex: 0 0 auto;
@@ -581,7 +577,7 @@
   line-height: 1.35;
 }
 
-/* --- Keyframes ----------------------------------------------------------- */
+
 
 @keyframes ai-msg-in {
   from {
@@ -606,7 +602,7 @@
   }
 }
 
-/* --- Responsive ---------------------------------------------------------- */
+
 
 @media (max-width: 560px) {
   .ai-tutor {
@@ -645,7 +641,7 @@
   .ai-tutor__hint {
     display: none;
   }
-  /* 16px avoids the automatic zoom applied by mobile Safari/Chrome on focus. */
+  
   .ai-tutor__input,
   [dir="rtl"] .ai-tutor__input {
     font-size: 16px;
@@ -664,7 +660,7 @@
   }
 }
 
-/* --- Reduced motion ------------------------------------------------------ */
+
 
 @media (prefers-reduced-motion: reduce) {
   .ai-tutor__launcher,
@@ -681,7 +677,7 @@
   }
 }
 
-/* --- Print --------------------------------------------------------------- */
+
 
 @media print {
   .ai-tutor {

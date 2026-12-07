@@ -8,9 +8,9 @@ const input = bar?.querySelector('#search-input') || document.getElementById('se
 const clearBtn = bar?.querySelector('#search-clear') || document.getElementById('search-clear');
 const dropdown = bar?.querySelector('#search-dropdown') || document.getElementById('search-dropdown');
 
-/* ------------------------------------------------------------------ */
-/* Persistent search query                                              */
-/* ------------------------------------------------------------------ */
+
+
+
 
 let searchQuery = '';
 
@@ -20,9 +20,9 @@ function persistQuery(q) {
   if (clearBtn) clearBtn.style.display = searchQuery ? '' : 'none';
 }
 
-/* ------------------------------------------------------------------ */
-/* Local section index (always available, works offline / DB down)     */
-/* ------------------------------------------------------------------ */
+
+
+
 
 const SECTIONS = [
   {
@@ -92,9 +92,9 @@ const KIND_LABELS = {
   course: 'Cours'
 };
 
-/* ------------------------------------------------------------------ */
-/* Helpers                                                              */
-/* ------------------------------------------------------------------ */
+
+
+
 
 function normalize(value) {
   return String(value || '')
@@ -165,9 +165,9 @@ function viewForItem(item) {
   return 'home';
 }
 
-/* ------------------------------------------------------------------ */
-/* Placement: home center vs. header                                  */
-/* ------------------------------------------------------------------ */
+
+
+
 
 function getActiveView() {
   try { return getCurrentView(); } catch (_) { return 'home'; }
@@ -201,13 +201,13 @@ function placeSearchBar() {
     try {
       input.focus({ preventScroll: true });
       if (typeof start === 'number' && typeof end === 'number') input.setSelectionRange(start, end);
-    } catch (_) { /* ignore focus/selection errors */ }
+    } catch (_) {  }
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* Dropdown rendering                                                   */
-/* ------------------------------------------------------------------ */
+
+
+
 
 let activeIndex = -1;
 let items = [];
@@ -318,9 +318,9 @@ function goToSearchResults(q) {
   window.location.href = url.toString();
 }
 
-/* ------------------------------------------------------------------ */
-/* Search lifecycle                                                     */
-/* ------------------------------------------------------------------ */
+
+
+
 
 async function onInput() {
   if (!input) return;

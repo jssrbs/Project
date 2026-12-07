@@ -111,8 +111,8 @@ async function loadResults(query, { page = 1, type = 'all', limit = 10 } = {}) {
     let total = Number(data.total) || 0;
     let pages = Number(data.pages) || 0;
 
-    // On the "all" view, also include the built-in course sections so the
-    // results page is useful even when no content has been published yet.
+    
+    
     if (type === 'all' && page === 1) {
       const seen = new Set(results.map((item) => normalize(item.title || item.slug || '')));
       const local = localResults(query).filter((item) => {
@@ -171,7 +171,7 @@ function handleCardClick(event) {
   const sections = ['home', 'decouvrir', 'circulation', 'binaire', 'images', 'video', 'synthese'];
   if (sections.includes(view)) {
     event.preventDefault();
-    // Leave the /search URL so the chosen section loads in the normal app shell.
+    
     window.location.href = `/#${view}`;
   }
 }

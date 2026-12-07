@@ -133,15 +133,15 @@ async function initAuth() {
     if (res.ok && res.user) {
       currentUser = res.user;
       updateProfileUI(currentUser);
-      return; // authenticated: never show modal
+      return; 
     }
   } catch (_) {
-    // Not authenticated or backend unavailable.
+    
   }
 
-  if (seen === '1') return; // returning guest, don't show again this session
+  if (seen === '1') return; 
 
-  // First-time visitor or unprotected browsing: show modal once.
+  
   const shouldShow = !sessionStorage.getItem(MODAL_CLOSE_KEY);
   if (shouldShow) showModal();
 }
@@ -309,7 +309,7 @@ export function initAuthUI() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalOpen) hideModal(); });
   if (modal) modal.addEventListener('keydown', trapFocus);
 
-  // Close profile dropdown when clicking outside.
+  
   document.addEventListener('click', (e) => {
     if (profileMenu && profileDropdown && !profileMenu.contains(e.target)) {
       profileDropdown.style.display = 'none';

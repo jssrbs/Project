@@ -1,8 +1,5 @@
-// Backend Supabase client configuration.
-//
-// The API server owns all database access. It uses the service_role (secret)
-// key, which bypasses Row Level Security, so it must never be exposed to the
-// browser. The anon client is provided for read-only, RLS-protected queries.
+
+
 
 const { createClient } = require('@supabase/supabase-js');
 
@@ -24,10 +21,7 @@ const clientOptions = {
   global: { headers: { 'X-Client-Info': 'inside-the-computer-api' } }
 };
 
-// Service-role client: full access, server side only.
-// createClient() throws when the URL is invalid, so fall back to a harmless
-// placeholder to keep the process bootable while surfacing clear errors at
-// request time (see assertConfigured below).
+
 function createSafeClient(key) {
   if (!supabaseUrl || !key) return null;
   try {

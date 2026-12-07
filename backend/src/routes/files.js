@@ -117,8 +117,7 @@ router.post('/avatar', authMiddleware, (req, res) => {
   });
 });
 
-// Legacy download endpoint. New uploads return direct Supabase Storage URLs,
-// so this only answers with a helpful 404.
+
 router.get('/:id', (_req, res) => {
   res.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'File not found. Use the public Supabase Storage URL.' });
 });
