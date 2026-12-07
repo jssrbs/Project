@@ -205,6 +205,7 @@ router.delete('/admin/:id', adminAuth, async (req, res, next) => {
   }
 });
 
+// Must stay AFTER the '/admin' routes, otherwise '/:slug' swallows GET /admin.
 router.get('/:slug', optionalAuth, async (req, res, next) => {
   try {
     const db = getDatabase();

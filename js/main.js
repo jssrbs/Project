@@ -1,9 +1,10 @@
-import { trackSectionView } from './backend-api.js?v=2';
+import { trackSectionView } from './backend-api.js?v=4';
 import { initTranslations, t } from './translations.js';
 import { initNavigation, getCurrentView, navigateTo } from './navigation.js';
 import { initExperience } from './experience.js';
-import { initAuthUI, getAuthUser } from './auth-ui.js?v=4';
-import { initSearch, persistQuery, searchQuery } from './search.js?v=2';
+import { initAiTutor } from './ai-tutor.js?v=4';
+import { initAuthUI, getAuthUser } from './auth-ui.js?v=5';
+import { initSearch, persistQuery, searchQuery } from './search.js?v=3';
 import { initSearchResults, isSearchResultsPage, showSearchResults } from './search-results.js?v=2';
 
 const labLoaders = {
@@ -12,7 +13,7 @@ const labLoaders = {
   binaire: () => import('./binary.js').then((m) => m.initBinaryLab),
   images: () => import('./image-simulator.js').then((m) => m.initImageLab),
   video: () => import('./video-simulator.js').then((m) => m.initVideoLab),
-  synthese: () => import('./quiz.js?v=2').then((m) => m.initQuizLab)
+  synthese: () => import('./quiz.js?v=3').then((m) => m.initQuizLab)
 };
 
 const PENDING = Symbol('pending');
@@ -43,6 +44,7 @@ function init() {
   document.documentElement.classList.add('js');
   initTranslations();
 
+  // If on /search path, show the search results page instead of hash views.
   if (isSearchResultsPage()) {
     try { initNavigation(); } catch (error) { console.error('Navigation init error:', error); }
     try { initAuthUI(); } catch (error) { console.error('Auth UI init error:', error); }
@@ -62,6 +64,11 @@ function init() {
   try { initAuthUI(); } catch (error) { console.error('Auth UI init error:', error); }
   try { initSearch(); } catch (error) { console.error('Search init error:', error); }
   try { initSearchResults(); } catch (error) { console.error('Search results init error:', error); }
+  try {
+    initAiTutor();
+  } catch (error) {
+    console.error('Le tuteur IA n’a pas pu être initialisé.', error);
+  }
   mountView(getCurrentView());
   trackSectionView(getCurrentView());
   document.documentElement.classList.add('is-ready');

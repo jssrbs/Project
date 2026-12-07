@@ -1,5 +1,5 @@
 import { authLogin, authMe } from './backend-api.js?v=4';
-import { initAdminDashboard } from './admin.js?v=6';
+import { initAdminDashboard } from './admin.js?v=7';
 
 document.documentElement.lang = 'fr';
 document.documentElement.dir = 'ltr';
@@ -37,6 +37,12 @@ function friendlyError(error) {
   if (error?.code === 'USER_NOT_FOUND') return 'Aucun compte trouvé avec cet e-mail.';
   if (error?.code === 'ACCOUNT_SUSPENDED') return 'Ce compte est suspendu.';
   if (error?.status === 429) return 'Trop de tentatives. Patientez une minute puis réessayez.';
+  if (error?.code === 'DATABASE_UNAVAILABLE' || error?.status === 503) {
+    return 'Service momentanément indisponible. Réessayez dans quelques instants ou contactez l’administrateur.';
+  }
+  if (error?.status >= 500 || error?.code === 'INTERNAL_ERROR') {
+    return 'Erreur serveur. Réessayez plus tard ou contactez l’administrateur.';
+  }
   return 'Connexion impossible. Vérifiez vos identifiants et réessayez.';
 }
 
@@ -49,7 +55,7 @@ async function startAdmin() {
   }
 
   if (auth?.ok && auth.user && !auth.user.isAdmin) {
-
+    // A normal user session must not silently open the dashboard.
     showLogin('Ce compte n’a pas les droits administrateur. Utilisez un compte admin.');
     return;
   }
@@ -98,3 +104,4 @@ startAdmin().catch((error) => {
   console.error('Initialisation de l’administration impossible.', error);
   showLogin('Initialisation impossible. Rechargez la page.');
 });
+

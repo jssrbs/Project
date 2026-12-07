@@ -26,19 +26,19 @@ let state = {
   totalPages: 1,
   unsub: null,
   tabs: [
-    { id: 'overview', label: 'Vue d’ensemble', icon: '📊' },
-    { id: 'users', label: 'admin.tabs.users', icon: '👥' },
-    { id: 'categories', label: 'admin.tabs.categories', icon: '📁' },
-    { id: 'quizzes', label: 'admin.tabs.quizzes', icon: '❓' },
-    { id: 'questions', label: 'admin.tabs.questions', icon: '📝' },
-    { id: 'courses', label: 'admin.tabs.courses', icon: '📚' },
-    { id: 'sections', label: 'admin.tabs.sections', icon: '📖' },
-    { id: 'resources', label: 'admin.tabs.resources', icon: '📄' },
-    { id: 'references', label: 'admin.tabs.references', icon: '🔗' },
-    { id: 'results', label: 'Résultats', icon: '🎯' },
-    { id: 'rankings', label: 'Classement', icon: '🏆' },
-    { id: 'stats', label: 'admin.tabs.stats', icon: '📈' },
-    { id: 'settings', label: 'Paramètres', icon: '⚙️' }
+    { id: 'overview', label: 'Vue d’ensemble', group: 'Pilotage' },
+    { id: 'stats', label: 'admin.tabs.stats', group: 'Pilotage' },
+    { id: 'results', label: 'Résultats', group: 'Pilotage' },
+    { id: 'rankings', label: 'Classement', group: 'Pilotage' },
+    { id: 'settings', label: 'Paramètres', group: 'Pilotage' },
+    { id: 'courses', label: 'admin.tabs.courses', group: 'Contenu' },
+    { id: 'sections', label: 'admin.tabs.sections', group: 'Contenu' },
+    { id: 'resources', label: 'admin.tabs.resources', group: 'Contenu' },
+    { id: 'references', label: 'admin.tabs.references', group: 'Contenu' },
+    { id: 'categories', label: 'admin.tabs.categories', group: 'Contenu' },
+    { id: 'quizzes', label: 'admin.tabs.quizzes', group: 'Évaluation' },
+    { id: 'questions', label: 'admin.tabs.questions', group: 'Évaluation' },
+    { id: 'users', label: 'admin.tabs.users', group: 'Comptes' }
   ]
 };
 
@@ -56,16 +56,36 @@ function create(tag, attrs = {}, children = []) {
 }
 
 function renderTabs() {
-  return create('nav', { class: 'admin-tabs', role: 'tablist', 'aria-label': 'Admin sections' }, 
-    state.tabs.map(tab => create('button', {
-      class: `admin-tab ${state.currentTab === tab.id ? 'is-active' : ''}`,
-      role: 'tab',
-      'aria-selected': state.currentTab === tab.id,
-      'data-tab': tab.id,
-      onclick: () => switchTab(tab.id)
+  const groups = [];
+  state.tabs.forEach(tab => {
+    const name = tab.group || 'Général';
+    let bucket = groups.find(item => item.name === name);
+    if (!bucket) {
+      bucket = { name, tabs: [] };
+      groups.push(bucket);
+    }
+    bucket.tabs.push(tab);
+  });
+
+  const tabButton = (tab) => create('button', {
+    class: `admin-tab ${state.currentTab === tab.id ? 'is-active' : ''}`,
+    type: 'button',
+    role: 'tab',
+    'aria-selected': state.currentTab === tab.id,
+    'data-tab': tab.id,
+    title: t(tab.label),
+    onclick: () => switchTab(tab.id)
+  }, [
+    create('span', { class: 'admin-tab__label', text: t(tab.label) })
+  ]);
+
+  return create('nav', { class: 'admin-tabs', 'aria-label': 'Sections d’administration' },
+    groups.map((bucket, index) => create('div', {
+      class: `admin-tabs__group${index === 0 ? ' admin-tabs__group--first' : ''}`
     }, [
-      create('span', { class: 'admin-tab__icon', text: tab.icon }),
-      create('span', { class: 'admin-tab__label', text: t(tab.label) })
+      create('p', { class: 'admin-tabs__title', text: bucket.name }),
+      create('div', { class: 'admin-tabs__list', role: 'tablist', 'aria-label': bucket.name },
+        bucket.tabs.map(tabButton))
     ]))
   );
 }
@@ -1317,7 +1337,7 @@ async function handleFormSubmit(e, entityType, isEdit) {
     } else if (key === 'isAdmin' || key === 'isActive' || key === 'isPublished' || key === 'suspended') {
       data[key] = formData.get(key) === 'on';
     } else if (key === 'password' && isEdit && !value) {
-
+      // Keep the existing password when the field is left blank.
     } else {
       setNestedValue(data, key, value);
     }
@@ -1326,9 +1346,9 @@ async function handleFormSubmit(e, entityType, isEdit) {
   if (formData.has('quizIds')) data.quizIds = formData.getAll('quizIds');
 
   ['isAdmin', 'isActive', 'isPublished', 'suspended'].forEach(k => {
-
-
-
+    // Only default to false when the form actually rendered that checkbox.
+    // Forms that drive publication through a "status" select must not send
+    // isActive/isPublished = false, otherwise new items are saved as drafts.
     const field = e.target.querySelector(`[name="${k}"]`);
     if (!(k in data) && field && field.type === 'checkbox') data[k] = field.checked;
   });
@@ -1488,3 +1508,4 @@ function destroyAdminDashboard() {
     tabs: state.tabs
   };
 }
+

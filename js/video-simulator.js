@@ -1,3 +1,5 @@
+
+
 import { t, applyTranslations, onLanguageChange } from './translations.js';
 
 const FPS_OPTS = [12,24,30,60];

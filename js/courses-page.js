@@ -1,5 +1,5 @@
 import { initPage, el, textOf } from './page-init.js';
-import { getCourses, getQuizzes } from './backend-api.js';
+import { getCourses, getQuizzes } from './backend-api.js?v=4';
 
 const courseGrid = document.getElementById('course-grid');
 const quizGrid = document.getElementById('quiz-grid');
@@ -51,7 +51,7 @@ function renderCourses() {
         : null,
       el('div', { class: 'card-meta' }, [
         el('span', { class: `badge ${difficultyClass[level] || ''}`, text: difficultyLabel[level] || level }),
-        el('span', { class: 'badge', text: `${course.sectionCount ?? course.sections?.length ?? 0} sections` }),
+        el('span', { class: 'badge', text: (() => { const n = course.sectionCount ?? course.sections?.length ?? 0; return `${n} section${n > 1 ? 's' : ''}`; })() }),
         course.estimatedHours ? el('span', { class: 'badge', text: `${course.estimatedHours} h` }) : null,
         el('a', { class: 'button button--ghost', href: `/course?slug=${encodeURIComponent(course.slug)}`, style: 'margin-left:auto', text: 'Voir le cours' })
       ])
@@ -68,7 +68,7 @@ function renderQuizzes() {
       el('p', { class: 'quiz-card__desc', text: textOf(quiz.description) || 'Testez vos connaissances.' }),
       el('div', { class: 'card-meta' }, [
         el('span', { class: `badge ${difficultyClass[level] || ''}`, text: difficultyLabel[level] || level }),
-        el('span', { class: 'badge', text: `${quiz.questionCount ?? quiz.questions?.length ?? 0} questions` }),
+        el('span', { class: 'badge', text: (() => { const n = quiz.questionCount ?? quiz.questions?.length ?? 0; return `${n} question${n > 1 ? 's' : ''}`; })() }),
         quiz.timeLimitMinutes ? el('span', { class: 'badge', text: `${quiz.timeLimitMinutes} min` }) : null,
         el('a', { class: 'button button--primary', href: `/quiz?slug=${encodeURIComponent(quiz.slug)}`, style: 'margin-left:auto', text: 'Commencer' })
       ])

@@ -1,5 +1,5 @@
 import { initPage, el } from './page-init.js';
-import { getLeaderboard } from './backend-api.js';
+import { getLeaderboard } from './backend-api.js?v=4';
 
 const root = document.getElementById('leaderboard-root');
 const state = { page: 1, pages: 1, current: null };

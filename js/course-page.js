@@ -1,5 +1,5 @@
 import { initPage, el, textOf } from './page-init.js';
-import { getCourse, completeResource } from './backend-api.js';
+import { getCourse, completeResource } from './backend-api.js?v=4';
 
 const difficultyLabel = {
   beginner: 'Débutant',
@@ -61,7 +61,7 @@ function progressSummary(progress, sections, quizzes) {
     ]),
     el('div', { class: 'card-meta' }, [
       el('span', { class: 'badge badge--green', text: `${percentage}%` }),
-      el('span', { class: 'badge', text: `${doneResources}/${totalResources} ressources` }),
+      el('span', { class: 'badge', text: `${doneResources}/${totalResources} ressource${totalResources > 1 ? 's' : ''}` }),
       el('span', { class: 'badge', text: `${doneQuizzes}/${quizzes.length} quiz` })
     ])
   ]);
@@ -102,7 +102,7 @@ function resourceRow(resource, course) {
                   completedResources: state.progress?.completedResources || [],
                   completedQuizzes: state.progress?.completedQuizzes || []
                 };
-
+                // Optimistically record the resource, then reload authoritative state.
                 if (!state.progress.completedResources.some(id => String(id) === String(resource.id))) {
                   state.progress.completedResources.push(resource.id);
                 }
@@ -129,7 +129,7 @@ function sectionPanel(section, course) {
       el('h2', { class: 'panel__title', text: textOf(section.title) }),
       el('div', { class: 'card-meta' }, [
         section.durationMinutes ? el('span', { class: 'badge', text: `${section.durationMinutes} min` }) : null,
-        el('span', { class: 'badge badge--purple', text: `${(section.resources || []).length} ressources` })
+        el('span', { class: 'badge badge--purple', text: `${(section.resources || []).length} ressource${(section.resources || []).length > 1 ? 's' : ''}` })
       ])
     ]),
     textOf(section.description) ? el('p', { class: 'panel__desc', text: textOf(section.description) }) : null,
@@ -172,6 +172,7 @@ function render() {
     ? el('div', { class: 'panel-stack' }, sections.map(section => sectionPanel(section, course)))
     : el('p', { class: 'empty-state', text: 'Ce cours n’a pas encore de section publiée.' });
 
+  // Quizzes not attached to a section (course-level quizzes).
   const linkedIds = new Set(sections.flatMap(section => (section.quizIds || []).map(String)));
   const looseQuizzes = quizzes.filter(quiz => !linkedIds.has(String(quiz.id)));
   const quizSection = looseQuizzes.length

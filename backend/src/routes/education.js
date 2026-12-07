@@ -461,6 +461,7 @@ router.post('/quizzes/:slug/submit', submitLimiter, authMiddleware, async (req, 
       perfect
     });
 
+    // Track course-level activity for quizzes belonging to a course (directly or through a section).
     let courseId = quiz.courseId;
     if (!courseId) {
       const { data: section } = await db

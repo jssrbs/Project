@@ -1,3 +1,6 @@
+
+
+
 import { t, applyTranslations, onLanguageChange } from './translations.js';
 import { boardMarkup } from './computer-board.js';
 
@@ -98,7 +101,8 @@ const PARTS = [
 
 const PART_BY_ID = new Map(PARTS.map((part) => [part.id, part]));
 
-
+// Physical connectors and signal paths are shown separately so students can
+// distinguish electrical power from data/video communication.
 const CONNECTION_DETAILS = {
   cpu: [
     ['Carte mère — socket CPU', 'Le processeur est installé dans le socket de la carte mère.'],

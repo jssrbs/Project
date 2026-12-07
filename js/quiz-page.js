@@ -1,5 +1,5 @@
 import { initPage, el, textOf, formatDuration } from './page-init.js';
-import { getQuizzes, getQuiz, getQuizQuestions, submitQuizAttempt } from './backend-api.js';
+import { getQuizzes, getQuiz, getQuizQuestions, submitQuizAttempt } from './backend-api.js?v=4';
 
 const root = document.getElementById('quiz-root');
 const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];

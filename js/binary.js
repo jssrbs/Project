@@ -1,3 +1,5 @@
+
+
 import { t, applyTranslations, onLanguageChange } from './translations.js';
 import { initFollowDataLab, destroyFollowDataLab } from './follow-data.js';
 

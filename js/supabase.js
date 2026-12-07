@@ -1,5 +1,9 @@
+// Supabase client configuration
+// Import this in your HTML files before other modules
+
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
+// Get config from window or data attributes on html element
 const supabaseUrl = window.SUPABASE_URL || document.documentElement.getAttribute('data-supabase-url') || '';
 const supabaseAnonKey = window.SUPABASE_ANON_KEY || document.documentElement.getAttribute('data-supabase-anon-key') || '';
 
@@ -15,18 +19,21 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   }
 });
 
+// Helper: Get current user
 export async function getCurrentUser() {
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error) return null;
   return user;
 }
 
+// Helper: Get current session
 export async function getCurrentSession() {
   const { data: { session }, error } = await supabase.auth.getSession();
   if (error) return null;
   return session;
 }
 
+// Helper: Sign up
 export async function signUp(email, password, fullName) {
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -42,6 +49,7 @@ export async function signUp(email, password, fullName) {
   return data;
 }
 
+// Helper: Sign in
 export async function signIn(email, password) {
   const { data, error } = await supabase.auth.signInWithPassword({
     email,
@@ -51,11 +59,13 @@ export async function signIn(email, password) {
   return data;
 }
 
+// Helper: Sign out
 export async function signOut() {
   const { error } = await supabase.auth.signOut();
   if (error) throw error;
 }
 
+// Helper: Reset password
 export async function resetPassword(email) {
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: `${window.location.origin}/reset-password`
@@ -63,6 +73,7 @@ export async function resetPassword(email) {
   if (error) throw error;
 }
 
+// Helper: Get profile
 export async function getProfile(userId) {
   const { data, error } = await supabase
     .from('profiles')
@@ -73,6 +84,7 @@ export async function getProfile(userId) {
   return data;
 }
 
+// Helper: Update profile
 export async function updateProfile(userId, updates) {
   const { data, error } = await supabase
     .from('profiles')
@@ -84,6 +96,7 @@ export async function updateProfile(userId, updates) {
   return data;
 }
 
+// Helper: Check if user is admin
 export async function isAdmin(userId) {
   const { data, error } = await supabase
     .from('profiles')
@@ -94,6 +107,7 @@ export async function isAdmin(userId) {
   return data?.role === 'admin';
 }
 
+// Helper: Get courses
 export async function getCourses() {
   const { data, error } = await supabase
     .from('courses')
@@ -104,6 +118,7 @@ export async function getCourses() {
   return data;
 }
 
+// Helper: Get quizzes
 export async function getQuizzes(courseId = null) {
   let query = supabase.from('quizzes').select('*').eq('published', true);
   if (courseId) query = query.eq('course_id', courseId);
@@ -112,6 +127,7 @@ export async function getQuizzes(courseId = null) {
   return data;
 }
 
+// Helper: Get questions for a quiz
 export async function getQuestions(quizId) {
   const { data, error } = await supabase
     .from('questions')
@@ -122,6 +138,7 @@ export async function getQuestions(quizId) {
   return data;
 }
 
+// Helper: Submit quiz result
 export async function submitQuizResult(userId, quizId, score, maxScore, percentage, passed, timeTaken, answers) {
   const { data, error } = await supabase
     .from('quiz_results')
@@ -141,6 +158,7 @@ export async function submitQuizResult(userId, quizId, score, maxScore, percenta
   return data;
 }
 
+// Helper: Get leaderboard
 export async function getLeaderboard(limit = 10) {
   const { data, error } = await supabase
     .from('profiles')
@@ -151,6 +169,7 @@ export async function getLeaderboard(limit = 10) {
   return data;
 }
 
+// Helper: Get user quiz results
 export async function getUserQuizResults(userId) {
   const { data, error } = await supabase
     .from('quiz_results')
@@ -161,6 +180,7 @@ export async function getUserQuizResults(userId) {
   return data;
 }
 
+// Helper: Get user course progress
 export async function getUserCourseProgress(userId) {
   const { data, error } = await supabase
     .from('course_progress')
@@ -170,6 +190,7 @@ export async function getUserCourseProgress(userId) {
   return data;
 }
 
+// Helper: Update course progress
 export async function updateCourseProgress(userId, courseId, completedLessons, progressPercentage, completed) {
   const { data, error } = await supabase
     .from('course_progress')
@@ -187,6 +208,7 @@ export async function updateCourseProgress(userId, courseId, completedLessons, p
   return data;
 }
 
+// Helper: Upload course image
 export async function uploadCourseImage(file) {
   const fileExt = file.name.split('.').pop();
   const fileName = `${Math.random().toString(36).substring(2)}.${fileExt}`;
