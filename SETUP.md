@@ -60,3 +60,32 @@ npm run dev      # auto-reload
 Add `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_SECRET` and
 `FRONTEND_ORIGIN` to the project's environment variables. `vercel.json` rewrites the app
 entry points (`/courses`, `/course`, `/quiz`, `/admin`, `/profile`, `/leaderboard`).
+
+## AI tutor
+
+The tutor answers **only** from two sources: the site's own lesson content and the
+documents an administrator imported (PDF, TXT, MD, HTML). It says so when the answer is
+not there; it never uses outside knowledge.
+
+How it works:
+
+1. Admin imports a course (file or URL) → the server extracts the text and stores it with
+   the resource (`content.text`).
+2. On each question, the backend scores the document chunks against the question and sends
+   only the best excerpts to the language model.
+3. If no model is available (no key, revoked key, quota, outage), a built-in French
+   fallback answers from the same excerpts. The site never shows an AI error.
+
+Free model options (set **one** in Vercel → Settings → Environment Variables):
+
+| Provider | Variable | Free key |
+| --- | --- | --- |
+| Google AI Studio | `GEMINI_API_KEY` | https://aistudio.google.com/apikey |
+| Groq (fast, free) | `GROQ_API_KEY` | https://console.groq.com/keys |
+| OpenRouter (":free" models) | `OPENROUTER_API_KEY` | https://openrouter.ai/keys |
+
+Configured providers are tried in order until one answers. After adding a key, redeploy.
+Check `GET /api/ai/status?probe=1` — `probe: "ok"` means live answers are active.
+
+Re-index documents that were imported before indexing existed: as admin, call
+`POST /api/admin/ai/reindex`.

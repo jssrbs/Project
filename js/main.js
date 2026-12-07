@@ -2,7 +2,7 @@ import { trackSectionView } from './backend-api.js?v=4';
 import { initTranslations, t } from './translations.js';
 import { initNavigation, getCurrentView, navigateTo } from './navigation.js';
 import { initExperience } from './experience.js';
-import { initAiTutor } from './ai-tutor.js?v=5';
+import { initAiTutor } from './ai-tutor.js?v=6';
 import { initAuthUI, getAuthUser } from './auth-ui.js?v=6';
 import { initSearch, persistQuery, searchQuery } from './search.js?v=3';
 import { initSearchResults, isSearchResultsPage, showSearchResults } from './search-results.js?v=2';

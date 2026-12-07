@@ -3,6 +3,19 @@ import './api-config.js';
 const API_BASE = String(window.INSIDE_API_BASE || '').replace(/\/+$/, '');
 const ENDPOINT = `${API_BASE}/api/ai/chat`;
 
+// When the visitor is reading a specific course, the tutor answers from that
+// course first. `course.html` is served at `/course?slug=...`.
+function currentCourseSlug() {
+  try {
+    const path = String(window.location.pathname || '').replace(/\/+$/, '');
+    if (path !== '/course' && !path.endsWith('/course.html')) return '';
+    return new URLSearchParams(window.location.search).get('slug') || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+
 const MAX_INPUT = 1500;
 const MAX_HISTORY = 12;
 const MAX_REQUEST_CHARS = 7000;
@@ -380,7 +393,8 @@ async function fetchReply() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         messages: requestHistory(),
-        language: 'fr'
+        language: 'fr',
+        courseSlug: currentCourseSlug()
       }),
       signal: controller.signal
     });

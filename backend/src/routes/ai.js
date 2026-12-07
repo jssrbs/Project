@@ -1,16 +1,16 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const OpenAI = require('openai');
-const { buildSystemPrompt, buildGroundedPrompt } = require('../ai/knowledge');
+const { buildGroundedPrompt } = require('../ai/knowledge');
 const { answerLocally } = require('../ai/fallback');
 const { retrieveContext, countIndexedDocuments } = require('../ai/retrieval');
 const {
+  listProviders,
+  createClient,
+  isAiConfigured,
+  providerIds,
   readProvider,
-  getApiKey,
-  getModel,
-  getBaseURL,
-  isAiConfigured
-} = require('../ai/config');
+  getModel
+} = require('../ai/providers');
 
 const router = express.Router();
 
@@ -45,29 +45,14 @@ const aiLimiter = rateLimit({
 });
 
 
-let client;
-let clientSignature = '';
+const clients = new Map();
 
-function getClient() {
-  const apiKey = getApiKey();
-  if (!apiKey) return null;
-
-  const baseURL = getBaseURL();
-  const provider = readProvider();
-  const timeout = readPositiveInt(process.env.AI_TIMEOUT_MS, 30000);
-  const signature = `${provider}|${apiKey.slice(-6)}|${baseURL}|${timeout}`;
-
-  if (!client || clientSignature !== signature) {
-    client = new OpenAI({
-      apiKey,
-      ...(baseURL ? { baseURL } : {}),
-      timeout,
-      maxRetries: 1
-    });
-    clientSignature = signature;
+function getClient(provider) {
+  const signature = `${provider.id}|${provider.key.slice(-6)}|${provider.baseURL}|${provider.model}`;
+  if (!clients.has(signature)) {
+    clients.set(signature, createClient(provider));
   }
-
-  return client;
+  return clients.get(signature);
 }
 
 
@@ -122,7 +107,8 @@ router.get('/status', async (req, res) => {
     configured,
     provider: readProvider(),
     model: getModel(),
-    // "live" = provider reachable, "local" = built-in French fallback.
+    providers: providerIds(),
+    // "live" = at least one provider configured, "local" = offline French tutor.
     mode: configured ? 'live' : 'local',
     fallback: true,
     documents: await countIndexedDocuments(),
@@ -133,23 +119,32 @@ router.get('/status', async (req, res) => {
 
   if (!configured) return res.json({ ...payload, reachable: false, probe: 'no_key' });
 
-  try {
-    const openai = getClient();
-    await openai.chat.completions.create({
-      model: getModel(),
-      max_tokens: 1,
-      messages: [{ role: 'user', content: 'ping' }]
-    });
-    return res.json({ ...payload, reachable: true, probe: 'ok' });
-  } catch (error) {
-    console.error('[AI] probe échouée:', error && error.name, '-', error && error.message);
-    return res.json({
-      ...payload,
-      mode: 'local',
-      reachable: false,
-      probe: error && error.status ? `http_${error.status}` : (error && error.name) || 'error'
-    });
+  const failures = [];
+  for (const provider of listProviders()) {
+    try {
+      const openai = getClient(provider);
+      await openai.chat.completions.create({
+        model: provider.model,
+        max_tokens: 1,
+        messages: [{ role: 'user', content: 'ping' }]
+      });
+      return res.json({ ...payload, reachable: true, probe: 'ok', activeProvider: provider.id });
+    } catch (error) {
+      console.error('[AI] probe échouée:', provider.id, '-', error && error.message);
+      failures.push({
+        provider: provider.id,
+        probe: error && error.status ? `http_${error.status}` : (error && error.name) || 'error'
+      });
+    }
   }
+
+  return res.json({
+    ...payload,
+    mode: 'local',
+    reachable: false,
+    probe: failures[0] ? failures[0].probe : 'error',
+    failures
+  });
 });
 
 router.post('/chat', aiLimiter, async (req, res) => {
@@ -162,76 +157,78 @@ router.post('/chat', aiLimiter, async (req, res) => {
 
   const messages = validation.messages;
   const language = 'fr';
-  const apiKey = getApiKey();
+  const providers = listProviders();
 
   // Retrieve the only sources the tutor is allowed to use.
-  let context = { excerpts: [], documents: 0 };
+  const courseSlug = typeof body.courseSlug === 'string' ? body.courseSlug.trim() : '';
+  let context = { excerpts: [], documents: 0, scope: [] };
   try {
-    context = await retrieveContext(messages);
+    context = await retrieveContext(messages, { courseSlug });
   } catch (error) {
     console.error('[AI] retrieval:', error && error.message);
   }
 
-  // No key, or an unusable key: answer offline so the tutor always works.
-  if (!apiKey) {
-    return res.json({
-      ok: true,
-      reply: answerLocally(messages, context),
-      language,
-      mode: 'local',
-      sources: context.excerpts.map((excerpt) => excerpt.title)
-    });
-  }
+  const sources = [...new Set(context.excerpts.map((excerpt) => excerpt.title))];
+  const localAnswer = (reason) => res.json({
+    ok: true,
+    reply: answerLocally(messages, context),
+    language,
+    mode: 'local',
+    sources,
+    ...(reason ? { reason } : {})
+  });
 
-  const model = getModel();
+  // No key at all: answer offline so the tutor always works.
+  if (!providers.length) return localAnswer();
 
-  try {
-    const openai = getClient();
-    const completion = await openai.chat.completions.create({
-      model,
-      temperature: 0.15,
-      max_tokens: 800,
-      messages: [
-        { role: 'system', content: buildGroundedPrompt(context.excerpts) },
-        ...messages
-      ]
-    });
+  let lastError = null;
+  let lastEmpty = false;
 
-    const reply = completion.choices?.[0]?.message?.content?.trim();
-    if (!reply) {
-      return errorJson(res, 502, 'AI_EMPTY_RESPONSE', 'L\'assistant n\'a renvoyé aucune réponse. Réessayez.');
+  for (const provider of providers) {
+    try {
+      const openai = getClient(provider);
+      const completion = await openai.chat.completions.create({
+        model: provider.model,
+        temperature: 0.15,
+        max_tokens: 800,
+        messages: [
+          { role: 'system', content: buildGroundedPrompt(context.excerpts) },
+          ...messages
+        ]
+      });
+
+      const reply = completion.choices?.[0]?.message?.content?.trim();
+      if (!reply) {
+        lastEmpty = true;
+        continue;
+      }
+
+      return res.json({
+        ok: true,
+        reply,
+        language,
+        mode: 'live',
+        provider: provider.id,
+        sources,
+        model: completion.model || provider.model
+      });
+    } catch (error) {
+      lastError = error;
+      console.warn(`[AI] ${provider.id} indisponible:`, error && error.name, '-', error && error.message);
     }
-
-    return res.json({
-      ok: true,
-      reply,
-      language,
-      mode: 'live',
-      sources: context.excerpts.map((excerpt) => excerpt.title),
-      model: completion.model || model
-    });
-  } catch (error) {
-    console.error('[AI] erreur:', error && error.name, '-', error && error.message);
-
-    const errorName = error && error.name;
-    const errorMessage = String(error && error.message ? error.message : '');
-
-    // Any provider failure (revoked key, quota, outage, timeout) silently
-    // degrades to the built-in French tutor. Students never see a key error.
-    const reason = errorName === 'APIConnectionTimeoutError' || errorName === 'AbortError' || /timed out/i.test(errorMessage)
-      ? 'timeout'
-      : (error && error.status ? `http_${error.status}` : 'unavailable');
-
-    console.warn(`[AI] repli local (${reason}).`);
-    return res.json({
-      ok: true,
-      reply: answerLocally(messages, context),
-      language,
-      mode: 'local',
-      sources: context.excerpts.map((excerpt) => excerpt.title),
-      reason
-    });
   }
+
+  // Every provider failed (revoked key, quota, outage): silently degrade to the
+  // built-in French tutor. Students never see a provider error.
+  const errorName = lastError && lastError.name;
+  const errorMessage = String(lastError && lastError.message ? lastError.message : '');
+  const reason = lastEmpty ? 'empty_response'
+    : errorName === 'APIConnectionTimeoutError' || errorName === 'AbortError' || /timed out/i.test(errorMessage)
+      ? 'timeout'
+      : (lastError && lastError.status ? `http_${lastError.status}` : 'unavailable');
+
+  console.warn(`[AI] repli local (${reason}).`);
+  return localAnswer(reason);
 });
 
 module.exports = router;

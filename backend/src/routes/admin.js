@@ -4,6 +4,7 @@ const { getDatabase } = require('../db');
 const { authMiddleware, adminMiddleware } = require('../middleware/auth');
 const { getGamificationSettings, saveGamificationSettings } = require('../lib/gamification');
 const { indexResource } = require('../ai/indexer');
+const { invalidateCache } = require('../ai/retrieval');
 const {
   textOf,
   toUser,
@@ -864,6 +865,7 @@ router.delete('/courses/:id', adminAuth, async (req, res, next) => {
     // Sections cascade to resources, which cascade to course_references.
     const { error: deleteError } = await db.from('courses').delete().eq('id', id);
     if (deleteError) throw deleteError;
+    invalidateCache();
     res.json({ ok: true, message: 'Cours et ses sections supprimés.' });
   } catch (error) {
     next(error);
@@ -1046,6 +1048,7 @@ router.post('/resources', adminAuth, async (req, res, next) => {
         console.error('[admin] resource indexing:', indexError.message);
       }
     }
+    invalidateCache();
 
     res.status(201).json({ ok: true, resource: toResource(resource) });
   } catch (error) {
@@ -1100,6 +1103,7 @@ router.put('/resources/:id', adminAuth, async (req, res, next) => {
         console.error('[admin] resource indexing:', indexError.message);
       }
     }
+    invalidateCache();
 
     res.json({ ok: true, resource: toResource(resource) });
   } catch (error) {
@@ -1148,6 +1152,7 @@ router.delete('/resources/:id', adminAuth, async (req, res, next) => {
     if (!resource) return errorJson(res, 404, 'NOT_FOUND', 'Ressource non trouvée.');
     const { error: deleteError } = await db.from('resources').delete().eq('id', id);
     if (deleteError) throw deleteError;
+    invalidateCache();
     res.json({ ok: true, message: 'Ressource et ses références supprimées.' });
   } catch (error) {
     next(error);

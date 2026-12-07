@@ -329,9 +329,19 @@ const EXCERPT_STOPWORDS = new Set([
 ]);
 
 function excerptTokens(text) {
-  return normalize(text)
+  const source = String(text || '');
+  // Keep short uppercase acronyms (TCP, IP, RAM, OSI, CPU…) even though they are
+  // shorter than the usual 4-character minimum.
+  const acronyms = new Set(
+    (source.match(/\b[A-Z][A-Z0-9]{1,5}\b/g) || []).map((token) => token.toLowerCase())
+  );
+  return normalize(source)
     .split(/[^a-z0-9]+/)
-    .filter((token) => token.length >= 4 && !EXCERPT_STOPWORDS.has(token));
+    .filter((token) => {
+      if (!token || EXCERPT_STOPWORDS.has(token)) return false;
+      if (token.length >= 4) return true;
+      return token.length >= 2 && acronyms.has(token);
+    });
 }
 
 function bestExcerpt(messages, excerpts) {
@@ -357,7 +367,9 @@ function bestExcerpt(messages, excerpts) {
   }
 
   const ratio = bestScore / tokens.length;
-  if (best && bestScore >= 2 && ratio >= 0.3) {
+  // One clear hit is enough when the question is short ("TCP", "probabilités").
+  const enough = bestScore >= 2 || (bestScore >= 1 && tokens.length <= 2);
+  if (best && enough && ratio >= 0.34) {
     return { excerpt: best, score: bestScore, ratio };
   }
   return null;

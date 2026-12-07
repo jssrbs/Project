@@ -101,22 +101,40 @@ function questionFrom(messages) {
 /**
  * Return the most relevant document excerpts for the conversation, or [].
  */
-async function retrieveContext(messages, { maxChars = 5500, maxExcerpts = 4 } = {}) {
+async function retrieveContext(messages, { maxChars = 6500, maxExcerpts = 5, courseSlug = '' } = {}) {
   const question = questionFrom(messages);
   const questionTokens = tokenize(question);
-  if (!questionTokens.length) return { excerpts: [], documents: 0 };
+  if (!questionTokens.length) return { excerpts: [], documents: 0, scope: [] };
 
   const documents = await loadDocuments();
-  if (!documents.length) return { excerpts: [], documents: 0 };
+  if (!documents.length) return { excerpts: [], documents: 0, scope: [] };
+
+  // Scope selection: an explicit course page wins; otherwise, if the question
+  // names a document/course ("probabilité"), answer from that course only.
+  let scope = documents;
+  const requested = String(courseSlug || '').trim();
+  if (requested) {
+    const exact = documents.filter((document) => document.slug === requested);
+    if (exact.length) scope = exact;
+  }
+  if (scope === documents) {
+    const normalizedQuestion = normalize(question);
+    const byTitle = documents.filter((document) => {
+      const title = normalize(document.title);
+      return title.length >= 4 && normalizedQuestion.includes(title);
+    });
+    if (byTitle.length) scope = byTitle;
+  }
 
   // Inverse document frequency over chunks, so rare words matter more.
   const allChunks = [];
-  for (const document of documents) {
+  for (const document of scope) {
+    const titleTokens = new Set(tokenize(document.title));
     for (const chunk of document.chunks) {
-      allChunks.push({ document, chunk, tokens: new Set(tokenize(chunk)) });
+      allChunks.push({ document, chunk, titleTokens, tokens: new Set(tokenize(chunk)) });
     }
   }
-  if (!allChunks.length) return { excerpts: [], documents: documents.length };
+  if (!allChunks.length) return { excerpts: [], documents: documents.length, scope: scope.map((d) => d.title) };
 
   const documentFrequency = new Map();
   for (const entry of allChunks) {
@@ -133,15 +151,21 @@ async function retrieveContext(messages, { maxChars = 5500, maxExcerpts = 4 } = 
       const df = documentFrequency.get(token) || 1;
       score += Math.log(1 + allChunks.length / df);
     }
+    // Strongly favour the document whose title is being asked about.
+    let titleHits = 0;
+    for (const token of queryTokens) {
+      if (entry.titleTokens.has(token)) titleHits += 1;
+    }
+    score += titleHits * 2.5;
     return { ...entry, score };
   });
 
   scored.sort((a, b) => b.score - a.score);
 
   const best = scored[0]?.score || 0;
-  if (best <= 0) return { excerpts: [], documents: documents.length };
+  if (best <= 0) return { excerpts: [], documents: documents.length, scope: scope.map((d) => d.title) };
 
-  const minimum = Math.max(best * 0.45, 1.2);
+  const minimum = Math.max(best * 0.45, 0.35);
   const excerpts = [];
   let usedChars = 0;
   const seen = new Set();
@@ -162,7 +186,7 @@ async function retrieveContext(messages, { maxChars = 5500, maxExcerpts = 4 } = 
     if (excerpts.length >= maxExcerpts) break;
   }
 
-  return { excerpts, documents: documents.length };
+  return { excerpts, documents: documents.length, scope: scope.map((d) => d.title) };
 }
 
 module.exports = { retrieveContext, invalidateCache, tokenize, chunkText, countIndexedDocuments };
