@@ -322,11 +322,72 @@ function isQuizRequest(text) {
   return /\b(quiz|quizz|question|questions|entrainement|exercice|exercices|test|teste[- ]moi|interroge)\b/.test(text);
 }
 
+const EXCERPT_STOPWORDS = new Set([
+  'pour', 'dans', 'avec', 'cette', 'leur', 'plus', 'sont', 'etre', 'une', 'des', 'les',
+  'que', 'qui', 'quoi', 'comment', 'pourquoi', 'quel', 'quelle', 'explique', 'document',
+  'cours', 'site', 'donne', 'donner', 'peux', 'peut', 'veux', 'vouloir', 'savoir'
+]);
+
+function excerptTokens(text) {
+  return normalize(text)
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 4 && !EXCERPT_STOPWORDS.has(token));
+}
+
+function bestExcerpt(messages, excerpts) {
+  const list = Array.isArray(excerpts) ? excerpts : [];
+  if (!list.length) return null;
+  const lastUser = [...(Array.isArray(messages) ? messages : [])].reverse()
+    .find((message) => message && message.role === 'user');
+  const tokens = excerptTokens(lastUser && lastUser.content);
+  if (!tokens.length) return null;
+
+  let best = null;
+  let bestScore = 0;
+  for (const excerpt of list) {
+    const haystack = normalize(excerpt.text);
+    let score = 0;
+    for (const token of tokens) {
+      if (haystack.includes(token)) score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = excerpt;
+    }
+  }
+
+  const ratio = bestScore / tokens.length;
+  if (best && bestScore >= 2 && ratio >= 0.3) {
+    return { excerpt: best, score: bestScore, ratio };
+  }
+  return null;
+}
+
+function shorten(text, maxChars = 900) {
+  const value = String(text || '').trim();
+  if (value.length <= maxChars) return value;
+  const cut = value.slice(0, maxChars);
+  const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('\n'));
+  return (lastStop > maxChars * 0.5 ? cut.slice(0, lastStop + 1) : cut).trim() + '…';
+}
+
+const NOT_FOUND = [
+  'Cette information ne figure pas dans le site ni dans les documents fournis.',
+  '',
+  'Le tuteur répond uniquement à partir du cours du site et des documents ajoutés par l\'administrateur.',
+  'Vous pouvez :',
+  '- reformuler votre question avec les termes du cours ;',
+  '- demander par exemple : « Explique-moi le CPU », « C\'est quoi un pixel ? » ou « Fais-moi un quiz » ;',
+  '- demander à l\'administrateur d\'ajouter le document correspondant.'
+].join('\n');
+
 /**
  * Build a French answer for the last user message, offline.
+ * When `options.excerpts` contains relevant admin documents, the answer is
+ * taken from them; otherwise it stays inside the site's own lesson content.
  * Always returns a non-empty string.
  */
-function answerLocally(messages) {
+function answerLocally(messages, options = {}) {
   const list = Array.isArray(messages) ? messages : [];
   const lastUser = [...list].reverse().find((message) => message && message.role === 'user');
   const text = normalize(lastUser && lastUser.content);
@@ -343,14 +404,26 @@ function answerLocally(messages) {
     return [
       'Bonjour ! Je suis le tuteur du parcours **Inside the Computer**.',
       '',
-      'Je peux vous expliquer les composants de l\'ordinateur, la circulation des données, le binaire, les images ou la vidéo, et vous proposer un petit quiz.',
+      'Je réponds uniquement à partir du contenu du site et des documents ajoutés par l\'administrateur.',
       '',
       'Sur quoi voulez-vous travailler aujourd\'hui ?'
     ].join('\n');
   }
 
   if (isThanks(text) && text.length <= 40) {
-    return 'Avec plaisir ! Si vous voulez, je peux vous proposer un petit quiz ou approfondir une notion du parcours.';
+    return 'Avec plaisir ! Si vous voulez, je peux vous proposer un petit quiz ou approfondir une notion du cours.';
+  }
+
+  // Admin documents first: if a chunk clearly matches, answer from it.
+  const match = bestExcerpt(list, options.excerpts);
+  if (match) {
+    return [
+      `D'après « ${match.excerpt.title} » :`,
+      '',
+      shorten(match.excerpt.text),
+      '',
+      'Cette réponse provient uniquement d\'un document ajouté par l\'administrateur.'
+    ].join('\n');
   }
 
   const matches = TOPICS.filter((topic) => topic.patterns.some((pattern) => pattern.test(text)));
@@ -381,7 +454,7 @@ function answerLocally(messages) {
     return primary.answer() + followUp;
   }
 
-  return HELP;
+  return NOT_FOUND;
 }
 
 module.exports = {

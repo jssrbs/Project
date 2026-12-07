@@ -1,8 +1,9 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const OpenAI = require('openai');
-const { buildSystemPrompt } = require('../ai/knowledge');
+const { buildSystemPrompt, buildGroundedPrompt } = require('../ai/knowledge');
 const { answerLocally } = require('../ai/fallback');
+const { retrieveContext, countIndexedDocuments } = require('../ai/retrieval');
 const {
   readProvider,
   getApiKey,
@@ -123,7 +124,9 @@ router.get('/status', async (req, res) => {
     model: getModel(),
     // "live" = provider reachable, "local" = built-in French fallback.
     mode: configured ? 'live' : 'local',
-    fallback: true
+    fallback: true,
+    documents: await countIndexedDocuments(),
+    grounding: 'site+admin-documents'
   };
 
   if (req.query.probe !== '1') return res.json(payload);
@@ -161,9 +164,23 @@ router.post('/chat', aiLimiter, async (req, res) => {
   const language = 'fr';
   const apiKey = getApiKey();
 
+  // Retrieve the only sources the tutor is allowed to use.
+  let context = { excerpts: [], documents: 0 };
+  try {
+    context = await retrieveContext(messages);
+  } catch (error) {
+    console.error('[AI] retrieval:', error && error.message);
+  }
+
   // No key, or an unusable key: answer offline so the tutor always works.
   if (!apiKey) {
-    return res.json({ ok: true, reply: answerLocally(messages), language, mode: 'local' });
+    return res.json({
+      ok: true,
+      reply: answerLocally(messages, context),
+      language,
+      mode: 'local',
+      sources: context.excerpts.map((excerpt) => excerpt.title)
+    });
   }
 
   const model = getModel();
@@ -172,10 +189,10 @@ router.post('/chat', aiLimiter, async (req, res) => {
     const openai = getClient();
     const completion = await openai.chat.completions.create({
       model,
-      temperature: 0.4,
-      max_tokens: 900,
+      temperature: 0.15,
+      max_tokens: 800,
       messages: [
-        { role: 'system', content: buildSystemPrompt() },
+        { role: 'system', content: buildGroundedPrompt(context.excerpts) },
         ...messages
       ]
     });
@@ -190,6 +207,7 @@ router.post('/chat', aiLimiter, async (req, res) => {
       reply,
       language,
       mode: 'live',
+      sources: context.excerpts.map((excerpt) => excerpt.title),
       model: completion.model || model
     });
   } catch (error) {
@@ -207,9 +225,10 @@ router.post('/chat', aiLimiter, async (req, res) => {
     console.warn(`[AI] repli local (${reason}).`);
     return res.json({
       ok: true,
-      reply: answerLocally(messages),
+      reply: answerLocally(messages, context),
       language,
       mode: 'local',
+      sources: context.excerpts.map((excerpt) => excerpt.title),
       reason
     });
   }

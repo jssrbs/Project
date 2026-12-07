@@ -19,7 +19,7 @@ const STRINGS = {
     welcomeKicker: 'Assistant pédagogique',
     welcomeTitle: 'Bonjour, je suis votre tuteur IA.',
     welcomeBody:
-      'Je connais le contenu de ce parcours : composants de l’ordinateur, circulation des données, binaire, images et vidéo. Posez une question ou lancez un petit quiz.',
+      'Je réponds uniquement à partir du cours du site et des documents ajoutés par l’administrateur. Posez une question sur les composants, la circulation des données, le binaire, les images ou la vidéo.',
     suggestionsLabel: 'Questions suggérées',
     suggestions: [
       'Explique-moi le processeur.',
@@ -36,7 +36,7 @@ const STRINGS = {
     errorTitle: 'Un problème est survenu',
     retry: 'Réessayer',
     hint: 'Entrée pour envoyer · Maj+Entrée pour un retour à la ligne',
-    note: 'Réponses générées par IA · vérifiez avec le cours.',
+    note: 'Réponses limitées au cours et aux documents fournis · vérifiez avec la source.',
     cleared: 'Conversation effacée.',
     you: 'Vous',
     assistant: 'Tuteur IA',

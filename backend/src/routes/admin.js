@@ -3,6 +3,7 @@ const bcrypt = require('bcrypt');
 const { getDatabase } = require('../db');
 const { authMiddleware, adminMiddleware } = require('../middleware/auth');
 const { getGamificationSettings, saveGamificationSettings } = require('../lib/gamification');
+const { indexResource } = require('../ai/indexer');
 const {
   textOf,
   toUser,
@@ -1035,7 +1036,18 @@ router.post('/resources', adminAuth, async (req, res, next) => {
       .select('*')
       .single();
     if (error) throw error;
-    res.status(201).json({ ok: true, resource: toResource(data) });
+
+    // Index the document text so the AI tutor can answer from it.
+    let resource = data;
+    if (content && content.url) {
+      try {
+        resource = await indexResource(db, data);
+      } catch (indexError) {
+        console.error('[admin] resource indexing:', indexError.message);
+      }
+    }
+
+    res.status(201).json({ ok: true, resource: toResource(resource) });
   } catch (error) {
     if (error && error.code === '23505') return errorJson(res, 409, 'DUPLICATE', 'Ce slug existe déjà.');
     next(error);
@@ -1079,7 +1091,48 @@ router.put('/resources/:id', adminAuth, async (req, res, next) => {
 
     const { data, error: updateError } = await db.from('resources').update(updates).eq('id', id).select('*').single();
     if (updateError) throw updateError;
-    res.json({ ok: true, resource: toResource(data) });
+
+    let resource = data;
+    if (updates.content && updates.content.url) {
+      try {
+        resource = await indexResource(db, data);
+      } catch (indexError) {
+        console.error('[admin] resource indexing:', indexError.message);
+      }
+    }
+
+    res.json({ ok: true, resource: toResource(resource) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/ai/reindex', adminAuth, async (req, res, next) => {
+  try {
+    const db = getDatabase();
+    const { data, error } = await db.from('resources').select('*');
+    if (error) throw error;
+
+    let indexed = 0;
+    let skipped = 0;
+    const failures = [];
+
+    for (const row of data || []) {
+      const content = row.content || {};
+      if (!content.url) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        const updated = await indexResource(db, row);
+        if ((updated.content && updated.content.text || '').length > 40) indexed += 1;
+        else skipped += 1;
+      } catch (indexError) {
+        failures.push({ id: row.id, message: indexError.message });
+      }
+    }
+
+    res.json({ ok: true, total: (data || []).length, indexed, skipped, failures });
   } catch (error) {
     next(error);
   }
