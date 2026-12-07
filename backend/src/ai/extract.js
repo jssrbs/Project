@@ -1,5 +1,5 @@
-// Extract plain text from admin-provided documents (PDF, TXT, MD, HTML).
-// Only used server-side when indexing an admin upload/import.
+
+
 
 const pdfParse = require('pdf-parse');
 
@@ -60,12 +60,9 @@ async function fetchDocument(url) {
   }
 }
 
-/**
- * Download a document and return its plain text.
- * @returns {Promise<{ok:boolean, text:string, kind:string, reason?:string}>}
- */
+
 async function extractTextFromUrl(url) {
-  if (!/^https?:\/\//i.test(String(url || ''))) {
+  if (!/^https?:\/\
     return { ok: false, text: '', kind: 'unknown', reason: 'URL invalide' };
   }
 

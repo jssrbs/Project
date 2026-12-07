@@ -55,7 +55,7 @@ async function startAdmin() {
   }
 
   if (auth?.ok && auth.user && !auth.user.isAdmin) {
-    // A normal user session must not silently open the dashboard.
+    
     showLogin('Ce compte n’a pas les droits administrateur. Utilisez un compte admin.');
     return;
   }

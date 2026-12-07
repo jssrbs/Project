@@ -3,8 +3,8 @@ import './api-config.js';
 const API_BASE = String(window.INSIDE_API_BASE || '').replace(/\/+$/, '');
 const ENDPOINT = `${API_BASE}/api/ai/chat`;
 
-// When the visitor is reading a specific course, the tutor answers from that
-// course first. `course.html` is served at `/course?slug=...`.
+
+
 function currentCourseSlug() {
   try {
     const path = String(window.location.pathname || '').replace(/\/+$/, '');

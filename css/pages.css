@@ -1,4 +1,4 @@
-/* Public platform pages: catalogue, quiz, profile, leaderboard. */
+
 
 .page-main {
   padding: calc(var(--header-h, 72px) + 36px) 0 80px;
@@ -170,7 +170,7 @@
   border-radius: 16px;
 }
 
-/* Quiz runner ------------------------------------------------------ */
+
 .quiz-shell {
   display: grid;
   gap: 20px;
@@ -277,7 +277,7 @@
 .answer-review__item p { margin: 0 0 6px; }
 .answer-review__item small { color: var(--text-muted, #a7b8cc); }
 
-/* Profile ---------------------------------------------------------- */
+
 .profile-hero {
   display: flex;
   flex-wrap: wrap;
@@ -352,7 +352,7 @@
 .history-table td { padding: 12px; border-bottom: 1px solid var(--line, rgba(167,184,204,.1)); }
 .history-table tr:last-child td { border-bottom: 0; }
 
-/* Leaderboard ------------------------------------------------------ */
+
 .podium {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -401,9 +401,9 @@
   .history-table, .leaderboard-table { display: block; overflow-x: auto; white-space: nowrap; }
 }
 
-/* ------------------------------------------------------------------ */
-/* Course detail page (/course?slug=...)                               */
-/* ------------------------------------------------------------------ */
+
+
+
 
 .course-hero {
   display: grid;

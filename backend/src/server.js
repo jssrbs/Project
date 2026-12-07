@@ -1,6 +1,6 @@
 const path = require('path');
 
-// Always load backend/.env, even when the server is started from another folder.
+
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 const express = require('express');
@@ -22,7 +22,7 @@ const filesRoutes = require('./routes/files');
 const app = express();
 const port = Number(process.env.PORT) || 3000;
 
-// Required for correct client IP detection (rate limiting) behind a reverse proxy.
+
 if (process.env.TRUST_PROXY === 'true' || process.env.VERCEL) app.set('trust proxy', 1);
 
 const allowedOrigins = (process.env.FRONTEND_ORIGIN || 'http://127.0.0.1:5501')
@@ -35,7 +35,7 @@ const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
-  // helmet's default CSP adds "upgrade-insecure-requests", which breaks assets on http://localhost in Safari.
+  
   contentSecurityPolicy: isProduction ? undefined : { useDefaults: true, directives: { 'upgrade-insecure-requests': null } }
 }));
 app.use(cors({
@@ -51,7 +51,7 @@ app.use(cors({
 app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
 
-// Serve frontend static assets (same-origin so HTTP-only cookies work).
+
 const publicDir = path.join(__dirname, '..', '..');
 app.use('/css', express.static(path.join(publicDir, 'css')));
 app.use('/js', express.static(path.join(publicDir, 'js')));
@@ -69,7 +69,7 @@ app.get('/sitemap.xml', (_req, res) => {
   res.type('application/xml').sendFile(path.join(publicDir, 'sitemap.xml'));
 });
 
-// HTML entry points.
+
 app.get('/', (_req, res) => {
   res.sendFile(path.join(publicDir, 'index.html'));
 });
@@ -98,7 +98,7 @@ app.get('/quiz', (_req, res) => {
   res.sendFile(path.join(publicDir, 'quiz.html'));
 });
 
-// Health check.
+
 app.get('/api/health', async (_req, res) => {
   const payload = {
     ok: true,
@@ -135,12 +135,12 @@ app.get('/api/health', async (_req, res) => {
   res.json(payload);
 });
 
-// Supabase handles DB connections automatically.
+
 app.use('/api', async (req, res, next) => {
   next();
 });
 
-// Slow down password guessing and account spam.
+
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 30,
@@ -151,7 +151,7 @@ const authLimiter = rateLimit({
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 
-// API routes.
+
 app.use('/api/auth', authRoutes);
 app.use('/api', educationRoutes);
 app.use('/api', analyticsRoutes);
@@ -161,12 +161,12 @@ app.use('/api/ai', aiRoutes);
 app.use('/api', studentRoutes);
 app.use('/api/files', filesRoutes);
 
-// Unknown API routes must answer JSON 404 (before the SPA catch-all below).
+
 app.use('/api', (_req, res) => {
   res.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'Route API inconnue.' });
 });
 
-// Catch-all: serve the SPA for client-side hash routes.
+
 app.get('*', (_req, res) => {
   res.sendFile(path.join(publicDir, 'index.html'));
 });
@@ -179,12 +179,12 @@ app.use((error, _req, res, _next) => {
     return res.status(403).json({ ok: false, code: 'CORS_ERROR', error: 'Origin not allowed.' });
   }
 
-  // Malformed JSON body (bad client request, not a server fault).
+  
   if (error?.type === 'entity.parse.failed' || /JSON at position/i.test(message)) {
     return res.status(400).json({ ok: false, code: 'INVALID_JSON', error: 'Requête invalide.' });
   }
 
-  // Supabase rejected the configured API key (rotated or revoked key, bad env…).
+  
   if (/unregistered api key|invalid api key|invalid api key|jwt (claim|token)|pgrst301|permission denied for table users/i.test(message)) {
     return res.status(503).json({
       ok: false,
@@ -246,7 +246,7 @@ async function shutdown(code = 0) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
-// Export app for serverless/Vercel usage; only start when run directly.
+
 module.exports = app;
 
 if (require.main === module) {

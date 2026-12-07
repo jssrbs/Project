@@ -1,6 +1,6 @@
-// Retrieval over the site's own course content and the documents that an
-// administrator uploaded or imported. The tutor is only allowed to use these
-// excerpts, never general world knowledge.
+
+
+
 
 const { supabaseAdmin } = require('../supabase');
 
@@ -98,9 +98,7 @@ function questionFrom(messages) {
   return userMessages.slice(-2).join(' ');
 }
 
-/**
- * Return the most relevant document excerpts for the conversation, or [].
- */
+
 async function retrieveContext(messages, { maxChars = 6500, maxExcerpts = 5, courseSlug = '' } = {}) {
   const question = questionFrom(messages);
   const questionTokens = tokenize(question);
@@ -109,8 +107,8 @@ async function retrieveContext(messages, { maxChars = 6500, maxExcerpts = 5, cou
   const documents = await loadDocuments();
   if (!documents.length) return { excerpts: [], documents: 0, scope: [] };
 
-  // Scope selection: an explicit course page wins; otherwise, if the question
-  // names a document/course ("probabilité"), answer from that course only.
+  
+  
   let scope = documents;
   const requested = String(courseSlug || '').trim();
   if (requested) {
@@ -126,7 +124,7 @@ async function retrieveContext(messages, { maxChars = 6500, maxExcerpts = 5, cou
     if (byTitle.length) scope = byTitle;
   }
 
-  // Inverse document frequency over chunks, so rare words matter more.
+  
   const allChunks = [];
   for (const document of scope) {
     const titleTokens = new Set(tokenize(document.title));
@@ -151,7 +149,7 @@ async function retrieveContext(messages, { maxChars = 6500, maxExcerpts = 5, cou
       const df = documentFrequency.get(token) || 1;
       score += Math.log(1 + allChunks.length / df);
     }
-    // Strongly favour the document whose title is being asked about.
+    
     let titleHits = 0;
     for (const token of queryTokens) {
       if (entry.titleTokens.has(token)) titleHits += 1;

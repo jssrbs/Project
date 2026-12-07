@@ -85,9 +85,9 @@ async function recalculateQuizTotals(db, quizId) {
     .eq('id', quizId);
 }
 
-/* ============================================================ */
-/* Users                                                        */
-/* ============================================================ */
+
+
+
 
 router.get('/users', adminAuth, async (req, res, next) => {
   try {
@@ -367,9 +367,9 @@ router.delete('/users/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-/* ============================================================ */
-/* Categories                                                   */
-/* ============================================================ */
+
+
+
 
 router.get('/categories', adminAuth, async (_req, res, next) => {
   try {
@@ -469,9 +469,9 @@ router.delete('/categories/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-/* ============================================================ */
-/* Quizzes                                                      */
-/* ============================================================ */
+
+
+
 
 router.get('/quizzes', adminAuth, async (req, res, next) => {
   try {
@@ -748,9 +748,9 @@ router.delete('/questions/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-/* ============================================================ */
-/* Courses                                                      */
-/* ============================================================ */
+
+
+
 
 router.get('/courses', adminAuth, async (_req, res, next) => {
   try {
@@ -862,7 +862,7 @@ router.delete('/courses/:id', adminAuth, async (req, res, next) => {
     if (error) throw error;
     if (!course) return errorJson(res, 404, 'NOT_FOUND', 'Cours non trouvé.');
 
-    // Sections cascade to resources, which cascade to course_references.
+    
     const { error: deleteError } = await db.from('courses').delete().eq('id', id);
     if (deleteError) throw deleteError;
     invalidateCache();
@@ -872,9 +872,9 @@ router.delete('/courses/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-/* ============================================================ */
-/* Sections                                                     */
-/* ============================================================ */
+
+
+
 
 router.get('/sections', adminAuth, async (req, res, next) => {
   try {
@@ -971,9 +971,9 @@ router.delete('/sections/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-/* ============================================================ */
-/* Resources                                                    */
-/* ============================================================ */
+
+
+
 
 const RESOURCE_TYPES = ['lesson', 'diagram', 'simulation', 'tool', 'calculator', 'reference'];
 
@@ -1039,7 +1039,7 @@ router.post('/resources', adminAuth, async (req, res, next) => {
       .single();
     if (error) throw error;
 
-    // Index the document text so the AI tutor can answer from it.
+    
     let resource = data;
     if (content && content.url) {
       try {
@@ -1111,10 +1111,90 @@ router.put('/resources/:id', adminAuth, async (req, res, next) => {
   }
 });
 
+const UNSUPPORTED_DOCUMENT_EXTENSION = /\.(docx?|pptx?|xlsx?|zip)$/i;
+
+function aiDocumentStatus(row) {
+  const content = (row && row.content && typeof row.content === 'object') ? row.content : {};
+  if (!content.url && !content.text) return 'no_file';
+  const chars = typeof content.text === 'string' ? content.text.trim().length : 0;
+  if (chars >= 40) return 'indexed';
+  const name = String(content.fileName || content.url || '');
+  if (UNSUPPORTED_DOCUMENT_EXTENSION.test(name)) return 'unsupported';
+  return 'pending';
+}
+
+router.get('/ai/documents', adminAuth, async (_req, res, next) => {
+  try {
+    const db = getDatabase();
+    const { data: rows, error } = await db
+      .from('resources')
+      .select('id,slug,title,content,is_published,section_id,updated_at')
+      .order('updated_at', { ascending: false });
+    if (error) throw error;
+
+    const resources = rows || [];
+    const sectionIds = [...new Set(resources.map((row) => row.section_id).filter(Boolean))];
+    const { data: sections } = sectionIds.length
+      ? await db.from('sections').select('id,title,course_id').in('id', sectionIds)
+      : { data: [] };
+
+    const courseIds = [...new Set((sections || []).map((section) => section.course_id).filter(Boolean))];
+    const { data: courses } = courseIds.length
+      ? await db.from('courses').select('id,title,slug').in('id', courseIds)
+      : { data: [] };
+
+    const sectionMap = new Map((sections || []).map((section) => [section.id, section]));
+    const courseMap = new Map((courses || []).map((course) => [course.id, course]));
+
+    const documents = resources.map((row) => {
+      const content = (row.content && typeof row.content === 'object') ? row.content : {};
+      const section = sectionMap.get(row.section_id) || null;
+      const course = section ? courseMap.get(section.course_id) || null : null;
+      const chars = typeof content.text === 'string' ? content.text.trim().length : 0;
+      const title = row.title?.fr || row.title?.ar || row.slug;
+      return {
+        id: row.id,
+        slug: row.slug,
+        title,
+        courseTitle: course?.title?.fr || course?.title?.ar || course?.slug || '',
+        courseId: course?.id || null,
+        sectionId: row.section_id || null,
+        fileName: content.fileName || '',
+        url: content.url || '',
+        textKind: content.textKind || '',
+        chars,
+        chunks: chars ? Math.ceil(chars / 1100) : 0,
+        indexedAt: content.indexedAt || null,
+        isPublished: Boolean(row.is_published),
+        status: aiDocumentStatus(row)
+      };
+    });
+
+    const summary = {
+      total: documents.length,
+      indexed: documents.filter((doc) => doc.status === 'indexed').length,
+      pending: documents.filter((doc) => doc.status === 'pending' || doc.status === 'no_file').length,
+      unsupported: documents.filter((doc) => doc.status === 'unsupported').length
+    };
+
+    res.json({ ok: true, documents, summary });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post('/ai/reindex', adminAuth, async (req, res, next) => {
   try {
     const db = getDatabase();
-    const { data, error } = await db.from('resources').select('*');
+    const resourceId = typeof req.body?.resourceId === 'string' ? req.body.resourceId : '';
+
+    if (resourceId && !isUuid(resourceId)) {
+      return errorJson(res, 400, 'VALIDATION_ERROR', 'Ressource invalide.');
+    }
+
+    let query = db.from('resources').select('*');
+    if (resourceId) query = query.eq('id', resourceId);
+    const { data, error } = await query;
     if (error) throw error;
 
     let indexed = 0;
@@ -1136,6 +1216,7 @@ router.post('/ai/reindex', adminAuth, async (req, res, next) => {
       }
     }
 
+    invalidateCache();
     res.json({ ok: true, total: (data || []).length, indexed, skipped, failures });
   } catch (error) {
     next(error);
@@ -1159,9 +1240,9 @@ router.delete('/resources/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-/* ============================================================ */
-/* Course references                                            */
-/* ============================================================ */
+
+
+
 
 router.get('/references', adminAuth, async (req, res, next) => {
   try {
@@ -1276,9 +1357,9 @@ router.delete('/references/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-/* ============================================================ */
-/* Statistics                                                   */
-/* ============================================================ */
+
+
+
 
 router.get('/stats/quiz', adminAuth, async (req, res, next) => {
   try {
@@ -1547,8 +1628,8 @@ router.get('/results', adminAuth, async (req, res, next) => {
     if (from) query = query.gte('created_at', new Date(from).toISOString());
     if (to) query = query.lte('created_at', new Date(to).toISOString());
 
-    // Search needs a join across users/quizzes, so fetch a bounded window and
-    // filter in memory when a search term is provided.
+    
+    
     const { data, count, error } = search
       ? await query.order('created_at', { ascending: false }).limit(1000)
       : await query.order('created_at', { ascending: false }).range((page - 1) * limit, page * limit - 1);

@@ -1,24 +1,24 @@
--- =====================================================
--- Inside the Computer — Supabase schema
--- =====================================================
--- Run this file once in: Supabase Dashboard > SQL Editor > New query.
---
--- IMPORTANT: This script resets the application tables (it drops and recreates
--- them). The previous "MongoDB compatibility" schema never worked with the
--- backend, so there is no usable data to preserve. If you already store data
--- here, back it up before running this file.
---
--- The backend talks to Supabase with the service_role key (it bypasses RLS),
--- so Row Level Security is enabled below without permissive write policies.
--- Public read policies are provided for the catalogue so the anon key can also
--- read published content safely.
--- =====================================================
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- -----------------------------------------------------
--- Clean slate for the application tables
--- -----------------------------------------------------
+
+
+
 DROP TABLE IF EXISTS course_references CASCADE;
 DROP TABLE IF EXISTS resources CASCADE;
 DROP TABLE IF EXISTS sections CASCADE;
@@ -38,9 +38,9 @@ DROP TABLE IF EXISTS uploads CASCADE;
 DROP TABLE IF EXISTS profiles CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
 
--- -----------------------------------------------------
--- updated_at helper
--- -----------------------------------------------------
+
+
+
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -49,9 +49,9 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- =====================================================
--- USERS (application accounts, email + bcrypt password)
--- =====================================================
+
+
+
 CREATE TABLE users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email TEXT NOT NULL UNIQUE,
@@ -79,9 +79,9 @@ CREATE INDEX idx_users_created ON users(created_at DESC);
 CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON users
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- QUIZ CATEGORIES
--- =====================================================
+
+
+
 CREATE TABLE quiz_categories (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug TEXT NOT NULL UNIQUE,
@@ -100,9 +100,9 @@ CREATE INDEX idx_quiz_categories_order ON quiz_categories(order_num);
 CREATE TRIGGER trg_quiz_categories_updated_at BEFORE UPDATE ON quiz_categories
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- COURSES
--- =====================================================
+
+
+
 CREATE TABLE courses (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug TEXT NOT NULL UNIQUE,
@@ -130,9 +130,9 @@ CREATE INDEX idx_courses_order ON courses(order_num);
 CREATE TRIGGER trg_courses_updated_at BEFORE UPDATE ON courses
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- QUIZZES
--- =====================================================
+
+
+
 CREATE TABLE quizzes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   category_id UUID REFERENCES quiz_categories(id) ON DELETE SET NULL,
@@ -158,9 +158,9 @@ CREATE INDEX idx_quizzes_active ON quizzes(is_active);
 CREATE TRIGGER trg_quizzes_updated_at BEFORE UPDATE ON quizzes
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- QUESTIONS
--- =====================================================
+
+
+
 CREATE TABLE questions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   quiz_id UUID NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
@@ -181,9 +181,9 @@ CREATE INDEX idx_questions_order ON questions(quiz_id, order_num);
 CREATE TRIGGER trg_questions_updated_at BEFORE UPDATE ON questions
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- SECTIONS
--- =====================================================
+
+
+
 CREATE TABLE sections (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   course_id UUID NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -203,9 +203,9 @@ CREATE INDEX idx_sections_course ON sections(course_id);
 CREATE TRIGGER trg_sections_updated_at BEFORE UPDATE ON sections
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- RESOURCES
--- =====================================================
+
+
+
 CREATE TABLE resources (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   section_id UUID NOT NULL REFERENCES sections(id) ON DELETE CASCADE,
@@ -227,9 +227,9 @@ CREATE INDEX idx_resources_section ON resources(section_id);
 CREATE TRIGGER trg_resources_updated_at BEFORE UPDATE ON resources
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- COURSE REFERENCES (links attached to a resource)
--- =====================================================
+
+
+
 CREATE TABLE course_references (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   resource_id UUID NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
@@ -250,9 +250,9 @@ CREATE INDEX idx_course_references_resource ON course_references(resource_id);
 CREATE TRIGGER trg_course_references_updated_at BEFORE UPDATE ON course_references
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- QUIZ RESULTS
--- =====================================================
+
+
+
 CREATE TABLE quiz_results (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -282,9 +282,9 @@ CREATE INDEX idx_quiz_results_user ON quiz_results(user_id);
 CREATE INDEX idx_quiz_results_quiz ON quiz_results(quiz_id);
 CREATE INDEX idx_quiz_results_created ON quiz_results(created_at DESC);
 
--- =====================================================
--- COURSE PROGRESS
--- =====================================================
+
+
+
 CREATE TABLE course_progress (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -305,9 +305,9 @@ CREATE INDEX idx_course_progress_course ON course_progress(course_id);
 CREATE TRIGGER trg_course_progress_updated_at BEFORE UPDATE ON course_progress
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- ACHIEVEMENTS (earned by users)
--- =====================================================
+
+
+
 CREATE TABLE achievements (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -321,9 +321,9 @@ CREATE TABLE achievements (
 
 CREATE INDEX idx_achievements_user ON achievements(user_id);
 
--- =====================================================
--- XP LEDGER (one row per awarded activity)
--- =====================================================
+
+
+
 CREATE TABLE xp_ledger (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -336,9 +336,9 @@ CREATE TABLE xp_ledger (
 
 CREATE INDEX idx_xp_ledger_user ON xp_ledger(user_id);
 
--- =====================================================
--- APP SETTINGS (gamification rules, etc.)
--- =====================================================
+
+
+
 CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value JSONB NOT NULL DEFAULT '{}',
@@ -349,9 +349,9 @@ CREATE TABLE settings (
 CREATE TRIGGER trg_settings_updated_at BEFORE UPDATE ON settings
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- PAGES (page builder)
--- =====================================================
+
+
+
 CREATE TABLE pages (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug TEXT NOT NULL UNIQUE,
@@ -372,9 +372,9 @@ CREATE INDEX idx_pages_published ON pages(is_published);
 CREATE TRIGGER trg_pages_updated_at BEFORE UPDATE ON pages
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- =====================================================
--- LEARNING EVENTS (anonymous analytics)
--- =====================================================
+
+
+
 CREATE TABLE learning_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   session_id TEXT NOT NULL,
@@ -386,9 +386,9 @@ CREATE TABLE learning_events (
 
 CREATE INDEX idx_learning_events_created ON learning_events(created_at DESC);
 
--- =====================================================
--- DEFAULT GAMIFICATION SETTINGS
--- =====================================================
+
+
+
 INSERT INTO settings (key, value)
 VALUES ('gamification', '{
   "courseComplete": 100,
@@ -399,9 +399,9 @@ VALUES ('gamification', '{
 }'::jsonb)
 ON CONFLICT (key) DO NOTHING;
 
--- =====================================================
--- ROW LEVEL SECURITY
--- =====================================================
+
+
+
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE quiz_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE courses ENABLE ROW LEVEL SECURITY;
@@ -415,8 +415,8 @@ ALTER TABLE settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE learning_events ENABLE ROW LEVEL SECURITY;
 
--- Anyone may read the published catalogue. Writes stay limited to the backend
--- (service_role key), which bypasses RLS.
+
+
 CREATE POLICY "Public read published courses" ON courses
   FOR SELECT USING (is_published = TRUE AND status = 'published');
 
@@ -439,9 +439,9 @@ CREATE POLICY "Public read active categories" ON quiz_categories
 CREATE POLICY "Public read published pages" ON pages
   FOR SELECT USING (is_published = TRUE);
 
--- =====================================================
--- STORAGE: public bucket for uploaded images / avatars
--- =====================================================
+
+
+
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('uploads', 'uploads', TRUE)
 ON CONFLICT (id) DO UPDATE SET public = TRUE;

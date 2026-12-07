@@ -1,9 +1,9 @@
-// Local, dependency-free French tutor.
-//
-// The site must never break because a third-party API key was rotated,
-// revoked or rate-limited. When the live AI provider is unavailable we answer
-// from this curated knowledge base instead. It covers the same six sections as
-// the course, in French, with no network access required.
+
+
+
+
+
+
 
 function normalize(value) {
   return String(value || '')
@@ -258,7 +258,7 @@ function quizReply() {
 }
 
 function correctionFor(text) {
-  // Accept "B", "1B", "1 b", "question 2 : A", etc.
+  
   const compact = normalize(text).replace(/\s+/g, '');
   const matches = [...compact.matchAll(/([1-3])\s*([abc])/g)];
   const pairs = matches.length
@@ -279,7 +279,7 @@ function correctionFor(text) {
     return lines.join('\n');
   }
 
-  // A single letter answered without a number: check the first question only.
+  
   const single = /^([abc])$/i.exec(compact);
   if (single) {
     const item = QUIZ_QUESTIONS[0];
@@ -330,8 +330,8 @@ const EXCERPT_STOPWORDS = new Set([
 
 function excerptTokens(text) {
   const source = String(text || '');
-  // Keep short uppercase acronyms (TCP, IP, RAM, OSI, CPU…) even though they are
-  // shorter than the usual 4-character minimum.
+  
+  
   const acronyms = new Set(
     (source.match(/\b[A-Z][A-Z0-9]{1,5}\b/g) || []).map((token) => token.toLowerCase())
   );
@@ -367,7 +367,7 @@ function bestExcerpt(messages, excerpts) {
   }
 
   const ratio = bestScore / tokens.length;
-  // One clear hit is enough when the question is short ("TCP", "probabilités").
+  
   const enough = bestScore >= 2 || (bestScore >= 1 && tokens.length <= 2);
   if (best && enough && ratio >= 0.34) {
     return { excerpt: best, score: bestScore, ratio };
@@ -393,12 +393,7 @@ const NOT_FOUND = [
   '- demander à l\'administrateur d\'ajouter le document correspondant.'
 ].join('\n');
 
-/**
- * Build a French answer for the last user message, offline.
- * When `options.excerpts` contains relevant admin documents, the answer is
- * taken from them; otherwise it stays inside the site's own lesson content.
- * Always returns a non-empty string.
- */
+
 function answerLocally(messages, options = {}) {
   const list = Array.isArray(messages) ? messages : [];
   const lastUser = [...list].reverse().find((message) => message && message.role === 'user');
@@ -406,7 +401,7 @@ function answerLocally(messages, options = {}) {
 
   if (!text) return HELP;
 
-  // Correction of a quiz answer takes priority over everything else.
+  
   const correction = correctionFor(text);
   if (correction) return correction;
 
@@ -426,7 +421,7 @@ function answerLocally(messages, options = {}) {
     return 'Avec plaisir ! Si vous voulez, je peux vous proposer un petit quiz ou approfondir une notion du cours.';
   }
 
-  // Admin documents first: if a chunk clearly matches, answer from it.
+  
   const match = bestExcerpt(list, options.excerpts);
   if (match) {
     return [
@@ -442,8 +437,8 @@ function answerLocally(messages, options = {}) {
   if (matches.length === 1) return matches[0].answer();
 
   if (matches.length > 1) {
-    // Answer the most specific match (the one whose match occurs earliest and
-    // whose keyword list is the least generic) then offer the others.
+    
+    
     const primary = matches[0];
     const others = matches.slice(1).map((topic) => topic.id);
     const labels = {

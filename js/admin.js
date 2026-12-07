@@ -8,6 +8,7 @@ import {
   adminGetSections, adminCreateSection, adminUpdateSection, adminDeleteSection,
   adminGetResources, adminCreateResource, adminUpdateResource, adminDeleteResource,
   adminGetReferences, adminCreateReference, adminUpdateReference, adminDeleteReference,
+  adminGetAiDocuments, adminReindexAiDocuments,
   adminGetQuizStats, adminGetUserStats, adminGetOverview, adminGetResults, adminGetResult,
   adminGetRankings, adminGetGamificationSettings, adminUpdateGamificationSettings,
   authMe,
@@ -35,6 +36,7 @@ let state = {
     { id: 'sections', label: 'admin.tabs.sections', group: 'Contenu' },
     { id: 'resources', label: 'admin.tabs.resources', group: 'Contenu' },
     { id: 'references', label: 'admin.tabs.references', group: 'Contenu' },
+    { id: 'ai', label: 'Documents IA', group: 'Contenu' },
     { id: 'categories', label: 'admin.tabs.categories', group: 'Contenu' },
     { id: 'quizzes', label: 'admin.tabs.quizzes', group: 'Évaluation' },
     { id: 'questions', label: 'admin.tabs.questions', group: 'Évaluation' },
@@ -126,7 +128,7 @@ async function performTabRender() {
   state.body.innerHTML = '';
   state.body.className = 'admin-body';
 
-  const addButton = state.currentView === 'list' && !['overview', 'results', 'rankings', 'settings', 'stats'].includes(tab.id)
+  const addButton = state.currentView === 'list' && !['overview', 'results', 'rankings', 'settings', 'stats', 'ai'].includes(tab.id)
     ? create('button', { class: 'button button--primary admin-header__add', onclick: () => showCreateForm(tab.id) }, [
         create('span', { text: '+' }),
         create('span', { text: t('admin.addNew') })
@@ -180,6 +182,7 @@ async function performTabRender() {
       case 'sections': await renderSections(); break;
       case 'resources': await renderResources(); break;
       case 'references': await renderReferences(); break;
+      case 'ai': await renderAiDocuments(); break;
       case 'stats': await renderStats(); break;
     }
   } catch (error) {
@@ -677,6 +680,111 @@ async function renderReferences() {
     actions: [
       { label: t('admin.actions.edit'), class: 'admin-btn--edit', onclick: (r) => showEditReference(r) },
       { label: t('admin.actions.delete'), class: 'admin-btn--delete', onclick: (r) => confirmDelete('references', r.id, r.title?.fr) }
+    ]
+  });
+}
+
+async function renderAiDocuments() {
+  const res = await adminGetAiDocuments();
+  if (!res.ok) return showError(res.error);
+
+  const documents = res.documents || [];
+  const summary = res.summary || { total: 0, indexed: 0, pending: 0, unsupported: 0 };
+
+  const statusMeta = {
+    indexed: { label: 'Indexé', badge: 'active' },
+    pending: { label: 'À indexer', badge: 'inactive' },
+    unsupported: { label: 'Format non pris en charge', badge: 'inactive' },
+    no_file: { label: 'Aucun fichier', badge: 'inactive' }
+  };
+
+  async function runReindex(resourceId, label) {
+    try {
+      showToast(resourceId ? 'Indexation du document…' : 'Indexation de tous les documents…', 'info');
+      const result = resourceId
+        ? await adminReindexAiDocuments({ resourceId })
+        : await adminReindexAiDocuments();
+      if (result.failures?.length) {
+        showToast(`${result.indexed || 0} document(s) indexé(s), ${result.failures.length} échec(s).`, 'error');
+      } else {
+        showToast(`${label} : ${result.indexed || 0} document(s) indexé(s).`);
+      }
+      await renderTabContent();
+    } catch (error) {
+      showToast(error.message || 'Indexation impossible.', 'error');
+    }
+  }
+
+  state.body.append(create('section', { class: 'admin-panel admin-ai__intro' }, [
+    create('h2', { class: 'admin-section-title', text: 'Documents lus par le tuteur IA' }),
+    create('p', { class: 'admin-muted', text: "Le tuteur répond uniquement à partir du contenu du site et des documents indexés ci-dessous. Les fichiers PDF, TXT, MD et HTML sont lus automatiquement. Les formats Word, PowerPoint, Excel et ZIP ne sont pas lisibles : convertissez-les en PDF avant l'import." }),
+    create('div', { class: 'admin-ai__actions' }, [
+      create('button', {
+        class: 'button button--primary',
+        type: 'button',
+        onclick: () => runReindex('', 'Tous les documents')
+      }, [
+        create('span', { text: '↻' }),
+        create('span', { text: 'Tout réindexer' })
+      ])
+    ])
+  ]));
+
+  state.body.append(create('div', { class: 'admin-stats-grid' }, [
+    { label: 'Documents', value: summary.total, icon: '📄' },
+    { label: 'Indexés (lisibles par l’IA)', value: summary.indexed, icon: '✅' },
+    { label: 'À indexer / sans fichier', value: summary.pending, icon: '⏳' },
+    { label: 'Formats non pris en charge', value: summary.unsupported, icon: '⚠️' }
+  ].map((card) => create('article', { class: 'admin-stat-card' }, [
+    create('div', { class: 'admin-stat-card__icon', text: card.icon }),
+    create('div', { class: 'admin-stat-card__value', text: card.value }),
+    create('div', { class: 'admin-stat-card__label', text: card.label })
+  ])))); 
+
+  if (!documents.length) {
+    state.body.append(create('p', {
+      class: 'admin-empty',
+      text: "Aucun document pour le moment. Importez un cours depuis l'onglet « Cours » : son fichier sera automatiquement lisible par le tuteur."
+    }));
+    return;
+  }
+
+  renderEntityTable({
+    columns: [
+      {
+        key: 'title',
+        label: 'Document',
+        render: (doc) => create('div', { class: 'admin-ai__doc' }, [
+          create('strong', { text: doc.title }),
+          create('small', { class: 'admin-muted', text: doc.fileName || doc.slug })
+        ])
+      },
+      { key: 'courseTitle', label: 'Cours', render: (doc) => doc.courseTitle || '—' },
+      {
+        key: 'status',
+        label: 'État',
+        render: (doc) => {
+          const meta = statusMeta[doc.status] || statusMeta.pending;
+          return create('span', { class: `admin-badge admin-badge--${meta.badge}` }, meta.label);
+        }
+      },
+      {
+        key: 'chars',
+        label: 'Texte indexé',
+        render: (doc) => create('div', {}, [
+          create('span', { text: doc.chars ? `${doc.chars.toLocaleString('fr-FR')} caractères` : '—' }),
+          doc.chunks ? create('small', { class: 'admin-muted', text: `${doc.chunks} extrait(s)` }) : null
+        ])
+      },
+      { key: 'indexedAt', label: 'Indexé le', render: (doc) => doc.indexedAt ? formatDate(doc.indexedAt) : '—' }
+    ],
+    data: documents,
+    actions: [
+      {
+        label: 'Réindexer',
+        class: 'admin-btn--edit',
+        onclick: (doc) => runReindex(doc.id, doc.title)
+      }
     ]
   });
 }
@@ -1337,7 +1445,7 @@ async function handleFormSubmit(e, entityType, isEdit) {
     } else if (key === 'isAdmin' || key === 'isActive' || key === 'isPublished' || key === 'suspended') {
       data[key] = formData.get(key) === 'on';
     } else if (key === 'password' && isEdit && !value) {
-      // Keep the existing password when the field is left blank.
+      
     } else {
       setNestedValue(data, key, value);
     }
@@ -1346,9 +1454,9 @@ async function handleFormSubmit(e, entityType, isEdit) {
   if (formData.has('quizIds')) data.quizIds = formData.getAll('quizIds');
 
   ['isAdmin', 'isActive', 'isPublished', 'suspended'].forEach(k => {
-    // Only default to false when the form actually rendered that checkbox.
-    // Forms that drive publication through a "status" select must not send
-    // isActive/isPublished = false, otherwise new items are saved as drafts.
+    
+    
+    
     const field = e.target.querySelector(`[name="${k}"]`);
     if (!(k in data) && field && field.type === 'checkbox') data[k] = field.checked;
   });

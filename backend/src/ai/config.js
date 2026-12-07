@@ -1,5 +1,5 @@
-// Backwards-compatible shim over ../ai/providers.
-// New code should require '../ai/providers' directly.
+
+
 
 const providers = require('./providers');
 

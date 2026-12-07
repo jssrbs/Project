@@ -108,7 +108,7 @@ router.get('/status', async (req, res) => {
     provider: readProvider(),
     model: getModel(),
     providers: providerIds(),
-    // "live" = at least one provider configured, "local" = offline French tutor.
+    
     mode: configured ? 'live' : 'local',
     fallback: true,
     documents: await countIndexedDocuments(),
@@ -159,7 +159,7 @@ router.post('/chat', aiLimiter, async (req, res) => {
   const language = 'fr';
   const providers = listProviders();
 
-  // Retrieve the only sources the tutor is allowed to use.
+  
   const courseSlug = typeof body.courseSlug === 'string' ? body.courseSlug.trim() : '';
   let context = { excerpts: [], documents: 0, scope: [] };
   try {
@@ -178,7 +178,7 @@ router.post('/chat', aiLimiter, async (req, res) => {
     ...(reason ? { reason } : {})
   });
 
-  // No key at all: answer offline so the tutor always works.
+  
   if (!providers.length) return localAnswer();
 
   let lastError = null;
@@ -218,8 +218,8 @@ router.post('/chat', aiLimiter, async (req, res) => {
     }
   }
 
-  // Every provider failed (revoked key, quota, outage): silently degrade to the
-  // built-in French tutor. Students never see a provider error.
+  
+  
   const errorName = lastError && lastError.name;
   const errorMessage = String(lastError && lastError.message ? lastError.message : '');
   const reason = lastEmpty ? 'empty_response'

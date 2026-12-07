@@ -44,7 +44,7 @@ function init() {
   document.documentElement.classList.add('js');
   initTranslations();
 
-  // If on /search path, show the search results page instead of hash views.
+  
   if (isSearchResultsPage()) {
     try { initNavigation(); } catch (error) { console.error('Navigation init error:', error); }
     try { initAuthUI(); } catch (error) { console.error('Auth UI init error:', error); }

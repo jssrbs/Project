@@ -1,16 +1,16 @@
-// AI provider chain.
-//
-// The tutor is grounded in the site + admin documents, but the writing model is
-// pluggable. Any OpenAI-compatible free provider works, so the site can run at
-// zero cost:
-//   - Google AI Studio / Gemini (free tier)
-//   - Groq (free tier, very fast)
-//   - OpenRouter (models tagged ":free")
-//   - any custom OpenAI-compatible endpoint (AI_API_KEY + AI_BASE_URL)
-//
-// Providers are tried in order; the first one that answers is used. If none is
-// configured, or all of them fail, the route falls back to the offline French
-// tutor (see ../ai/fallback.js).
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const OpenAI = require('openai');
 
@@ -31,10 +31,7 @@ function explicitProvider() {
   return ['gemini', 'groq', 'openrouter', 'openai', 'custom'].includes(value) ? value : '';
 }
 
-/**
- * All usable providers, in the order they should be tried.
- * @returns {Array<{id:string,key:string,baseURL:string,model:string}>}
- */
+
 function listProviders() {
   const explicit = explicitProvider();
   const genericKey = env('AI_API_KEY');
@@ -115,7 +112,7 @@ function providerIds() {
   return listProviders().map((provider) => provider.id);
 }
 
-// Backwards-compatible helpers used elsewhere.
+
 function readProvider() {
   const providers = listProviders();
   return providers.length ? providers[0].id : (explicitProvider() || 'openai');

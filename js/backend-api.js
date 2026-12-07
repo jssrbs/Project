@@ -45,9 +45,9 @@ export function trackQuizResult(score, total) {
   });
 }
 
-/* ------------------------------------------------------------------ */
-/* Auth helpers (HTTP-only cookies, same-origin credentials included) */
-/* ------------------------------------------------------------------ */
+
+
+
 
 async function apiFetch(path, { method = 'GET', body, headers = {} } = {}) {
   if (!API_BASE) throw new Error('API base not configured.');
@@ -99,9 +99,9 @@ export function authUpdatePassword({ currentPassword, newPassword }) {
   return apiFetch('auth/password', { method: 'PUT', body: { currentPassword, newPassword } });
 }
 
-/* ------------------------------------------------------------------ */
-/* Search                                                             */
-/* ------------------------------------------------------------------ */
+
+
+
 
 export function searchResources(q, { limit = 10, page, type } = {}) {
   if (!API_BASE) return Promise.resolve({ ok: true, results: [], query: q || '' });
@@ -118,9 +118,9 @@ export function searchResources(q, { limit = 10, page, type } = {}) {
   });
 }
 
-/* ------------------------------------------------------------------ */
-/* Admin API wrappers                                                 */
-/* ------------------------------------------------------------------ */
+
+
+
 
 function jsonResp(response) {
   return response.json().then(data => {
@@ -199,6 +199,10 @@ export function adminCreateResource(body) { return apiFetch(adminPath('resources
 export function adminUpdateResource(id, body) { return apiFetch(adminPath('resources/' + id), { method: 'PUT', body }); }
 export function adminDeleteResource(id) { return apiFetch(adminPath('resources/' + id), { method: 'DELETE' }); }
 
+
+export function adminGetAiDocuments() { return apiFetch(adminPath('ai/documents')); }
+export function adminReindexAiDocuments(body = {}) { return apiFetch(adminPath('ai/reindex'), { method: 'POST', body }); }
+
 export function adminGetReferences({ resourceId, page = 1, limit = 50 } = {}) {
   const url = new URL(`${API_BASE}/api/${adminPath('references')}`);
   if (resourceId) url.searchParams.set('resourceId', resourceId);
@@ -223,9 +227,9 @@ export function adminGetUserStats({ days = 30 } = {}) {
 }
 
 
-/* ------------------------------------------------------------------ */
-/* Admin: overview, results, rankings, settings                       */
-/* ------------------------------------------------------------------ */
+
+
+
 
 export function adminGetOverview() { return apiFetch(adminPath('overview')); }
 
@@ -255,9 +259,9 @@ export function adminGetRankings({ page = 1, limit = 20, search, status } = {}) 
 export function adminGetGamificationSettings() { return apiFetch(adminPath('settings/gamification')); }
 export function adminUpdateGamificationSettings(body) { return apiFetch(adminPath('settings/gamification'), { method: 'PUT', body }); }
 
-/* ------------------------------------------------------------------ */
-/* Public catalogue, quiz, leaderboard and student profile            */
-/* ------------------------------------------------------------------ */
+
+
+
 
 export function getCategories() { return apiFetch('categories'); }
 

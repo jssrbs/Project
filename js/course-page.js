@@ -102,7 +102,7 @@ function resourceRow(resource, course) {
                   completedResources: state.progress?.completedResources || [],
                   completedQuizzes: state.progress?.completedQuizzes || []
                 };
-                // Optimistically record the resource, then reload authoritative state.
+                
                 if (!state.progress.completedResources.some(id => String(id) === String(resource.id))) {
                   state.progress.completedResources.push(resource.id);
                 }
@@ -172,7 +172,7 @@ function render() {
     ? el('div', { class: 'panel-stack' }, sections.map(section => sectionPanel(section, course)))
     : el('p', { class: 'empty-state', text: 'Ce cours n’a pas encore de section publiée.' });
 
-  // Quizzes not attached to a section (course-level quizzes).
+  
   const linkedIds = new Set(sections.flatMap(section => (section.quizIds || []).map(String)));
   const looseQuizzes = quizzes.filter(quiz => !linkedIds.has(String(quiz.id)));
   const quizSection = looseQuizzes.length

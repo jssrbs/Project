@@ -132,15 +132,15 @@ async function initAuth() {
     if (res.ok && res.user) {
       currentUser = res.user;
       updateProfileUI(currentUser);
-      return; // authenticated: never show modal
+      return; 
     }
   } catch (_) {
-    // Not authenticated or backend unavailable.
+    
   }
 
-  // The site opens directly: no blocking login popup on arrival.
-  // The modal only appears when the visitor clicks "Connexion" or a
-  // protected action calls requireAuth().
+  
+  
+  
   if (overlay) {
     overlay.hidden = true;
     overlay.style.display = '';
@@ -311,7 +311,7 @@ export function initAuthUI() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalOpen) hideModal(); });
   if (modal) modal.addEventListener('keydown', trapFocus);
 
-  // Close profile dropdown when clicking outside.
+  
   document.addEventListener('click', (e) => {
     if (profileMenu && profileDropdown && !profileMenu.contains(e.target)) {
       profileDropdown.style.display = 'none';

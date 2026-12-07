@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Quick credential check for Inside the Computer.
-//
-// Usage: node backend/scripts/check-credentials.js
-//
-// It verifies, with the values in backend/.env (or the process environment):
-//   1. SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY can read the database
-//   2. SUPABASE_ANON_KEY can reach the public API
-//   3. GEMINI_API_KEY / AI_API_KEY can call the AI provider
-//
-// Nothing secret is printed; only short fingerprints.
+
+
+
+
+
+
+
+
+
+
 
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
