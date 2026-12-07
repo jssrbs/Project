@@ -127,7 +127,6 @@ function togglePasswordVisibility(inputId, btnId) {
 }
 
 async function initAuth() {
-  const seen = sessionStorage.getItem(AUTH_SEEN_KEY) || localStorage.getItem(AUTH_SEEN_KEY);
   try {
     const res = await authMe();
     if (res.ok && res.user) {
@@ -139,11 +138,14 @@ async function initAuth() {
     // Not authenticated or backend unavailable.
   }
 
-  if (seen === '1') return; // returning guest, don't show again this session
-
-  // First-time visitor or unprotected browsing: show modal once.
-  const shouldShow = !sessionStorage.getItem(MODAL_CLOSE_KEY);
-  if (shouldShow) showModal();
+  // The site opens directly: no blocking login popup on arrival.
+  // The modal only appears when the visitor clicks "Connexion" or a
+  // protected action calls requireAuth().
+  if (overlay) {
+    overlay.hidden = true;
+    overlay.style.display = '';
+    overlay.setAttribute('aria-hidden', 'true');
+  }
 }
 
 function updateProfileUI(user) {
@@ -251,7 +253,7 @@ async function handleLogout() {
   resetProfileUI();
   sessionStorage.removeItem(AUTH_SEEN_KEY);
   localStorage.removeItem(AUTH_SEEN_KEY);
-  showModal();
+  if (overlay) { overlay.hidden = true; overlay.style.display = ''; overlay.setAttribute('aria-hidden', 'true'); }
 }
 
 function openProfileMenu() {

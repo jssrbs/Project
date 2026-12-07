@@ -74,7 +74,7 @@ export async function initPage() {
 
   let auth;
   try {
-    auth = await import('./auth-ui.js?v=2');
+    auth = await import('./auth-ui.js?v=6');
     auth.initAuthUI();
   } catch (error) {
     console.error('Auth UI init error:', error);

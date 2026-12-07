@@ -1,4 +1,4 @@
-import { initPage, el, textOf } from './page-init.js';
+import { initPage, el, textOf } from './page-init.js?v=6';
 import { getCourses, getQuizzes } from './backend-api.js?v=4';
 
 const courseGrid = document.getElementById('course-grid');

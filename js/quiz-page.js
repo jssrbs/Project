@@ -1,4 +1,4 @@
-import { initPage, el, textOf, formatDuration } from './page-init.js';
+import { initPage, el, textOf, formatDuration } from './page-init.js?v=6';
 import { getQuizzes, getQuiz, getQuizQuestions, submitQuizAttempt } from './backend-api.js?v=4';
 
 const root = document.getElementById('quiz-root');

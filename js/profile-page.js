@@ -1,4 +1,4 @@
-import { initPage, el, formatDate, formatDuration } from './page-init.js';
+import { initPage, el, formatDate, formatDuration } from './page-init.js?v=6';
 import { getStudentProfile, uploadAvatar } from './backend-api.js?v=4';
 
 const root = document.getElementById('profile-root');

@@ -1,4 +1,4 @@
-import { initPage, el, textOf } from './page-init.js';
+import { initPage, el, textOf } from './page-init.js?v=6';
 import { getCourse, completeResource } from './backend-api.js?v=4';
 
 const difficultyLabel = {
@@ -220,7 +220,7 @@ async function loadCourse({ silent = false } = {}) {
 async function main() {
   await initPage();
   try {
-    const auth = await import('./auth-ui.js?v=2');
+    const auth = await import('./auth-ui.js?v=6');
     signedIn = Boolean(auth.getAuthUser?.());
   } catch (_) {
     signedIn = false;

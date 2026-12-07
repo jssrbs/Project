@@ -1,4 +1,4 @@
-import { initPage, el } from './page-init.js';
+import { initPage, el } from './page-init.js?v=6';
 import { getLeaderboard } from './backend-api.js?v=4';
 
 const root = document.getElementById('leaderboard-root');
