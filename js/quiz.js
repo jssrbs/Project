@@ -142,6 +142,7 @@ function render() {
       ]),
       create('p', { class: 'quiz-question-index', text: `${q.questionLabel || 'QUESTION'} ${String(s.index + 1).padStart(2, '0')}` }),
       create('h3', { class: 'quiz-question', text: item.q || '' }),
+      item.example ? create('p', { class: 'quiz-example', text: 'Exemple : ' + item.example }) : null,
       create('div', { class: 'quiz-options', role: 'group', 'aria-label': q.choose || 'Choisissez une réponse' }, options),
       s.feedback ? create('div', { class: `quiz-feedback ${s.choice === item.a ? 'is-correct' : 'is-incorrect'}`, role: 'status' }, [
         create('strong', { class: 'quiz-feedback__title', text: s.choice === item.a ? (q.correct || 'Bonne réponse') : (q.incorrect || 'Réponse à revoir') }),
