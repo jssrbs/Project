@@ -1,5 +1,8 @@
-
-
+// Database access shim.
+//
+// Historically this module returned a MongoDB database handle. The application
+// is now fully backed by Supabase/Postgres. Route files import getDatabase() and
+// use the Supabase query builder (db.from('table')...).
 const { supabaseAdmin, supabaseAnon, isConfigured, assertConfigured } = require('./supabase');
 
 function getDatabase() {
@@ -19,7 +22,7 @@ async function ensureDatabase() {
 }
 
 async function closeDatabase() {
-  
+  // Supabase manages connections internally.
 }
 
 module.exports = {

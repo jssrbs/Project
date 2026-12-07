@@ -83,9 +83,9 @@ async function recalculateQuizTotals(db, quizId) {
     .eq('id', quizId);
 }
 
-
-
-
+/* ============================================================ */
+/* Users                                                        */
+/* ============================================================ */
 
 router.get('/users', adminAuth, async (req, res, next) => {
   try {
@@ -365,9 +365,9 @@ router.delete('/users/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-
-
-
+/* ============================================================ */
+/* Categories                                                   */
+/* ============================================================ */
 
 router.get('/categories', adminAuth, async (_req, res, next) => {
   try {
@@ -467,9 +467,9 @@ router.delete('/categories/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-
-
-
+/* ============================================================ */
+/* Quizzes                                                      */
+/* ============================================================ */
 
 router.get('/quizzes', adminAuth, async (req, res, next) => {
   try {
@@ -746,9 +746,9 @@ router.delete('/questions/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-
-
-
+/* ============================================================ */
+/* Courses                                                      */
+/* ============================================================ */
 
 router.get('/courses', adminAuth, async (_req, res, next) => {
   try {
@@ -860,7 +860,7 @@ router.delete('/courses/:id', adminAuth, async (req, res, next) => {
     if (error) throw error;
     if (!course) return errorJson(res, 404, 'NOT_FOUND', 'Cours non trouvé.');
 
-    
+    // Sections cascade to resources, which cascade to course_references.
     const { error: deleteError } = await db.from('courses').delete().eq('id', id);
     if (deleteError) throw deleteError;
     res.json({ ok: true, message: 'Cours et ses sections supprimés.' });
@@ -869,9 +869,9 @@ router.delete('/courses/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-
-
-
+/* ============================================================ */
+/* Sections                                                     */
+/* ============================================================ */
 
 router.get('/sections', adminAuth, async (req, res, next) => {
   try {
@@ -968,9 +968,9 @@ router.delete('/sections/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-
-
-
+/* ============================================================ */
+/* Resources                                                    */
+/* ============================================================ */
 
 const RESOURCE_TYPES = ['lesson', 'diagram', 'simulation', 'tool', 'calculator', 'reference'];
 
@@ -1101,9 +1101,9 @@ router.delete('/resources/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-
-
-
+/* ============================================================ */
+/* Course references                                            */
+/* ============================================================ */
 
 router.get('/references', adminAuth, async (req, res, next) => {
   try {
@@ -1218,9 +1218,9 @@ router.delete('/references/:id', adminAuth, async (req, res, next) => {
   }
 });
 
-
-
-
+/* ============================================================ */
+/* Statistics                                                   */
+/* ============================================================ */
 
 router.get('/stats/quiz', adminAuth, async (req, res, next) => {
   try {
@@ -1489,8 +1489,8 @@ router.get('/results', adminAuth, async (req, res, next) => {
     if (from) query = query.gte('created_at', new Date(from).toISOString());
     if (to) query = query.lte('created_at', new Date(to).toISOString());
 
-    
-    
+    // Search needs a join across users/quizzes, so fetch a bounded window and
+    // filter in memory when a search term is provided.
     const { data, count, error } = search
       ? await query.order('created_at', { ascending: false }).limit(1000)
       : await query.order('created_at', { ascending: false }).range((page - 1) * limit, page * limit - 1);

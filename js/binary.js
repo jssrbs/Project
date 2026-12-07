@@ -6,7 +6,7 @@ import { initFollowDataLab, destroyFollowDataLab } from './follow-data.js';
 const state = {
   root: null, body: null, cleanup: null, langOff: null,
   tab: 'switches',
-  bits: [0,0,0,0,0,1,0,1], 
+  bits: [0,0,0,0,0,1,0,1], // 5
   decInput: '42',
   binInput: '101101',
   textInput: 'Hi 👋',

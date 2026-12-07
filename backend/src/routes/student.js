@@ -176,7 +176,7 @@ router.get('/student/profile', authMiddleware, async (req, res, next) => {
       ? Math.round(quizHistory.reduce((sum, item) => sum + (Number(item.percentage) || 0), 0) / attemptCount)
       : 0;
 
-    
+    // Overall learning progress = completed requirements / requirements across published courses.
     let requirements = 0;
     let completedRequirements = 0;
     for (const course of allCourses) {

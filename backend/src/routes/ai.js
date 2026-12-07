@@ -2,6 +2,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const OpenAI = require('openai');
 const { buildSystemPrompt } = require('../ai/knowledge');
+const { answerLocally } = require('../ai/fallback');
 const {
   readProvider,
   getApiKey,
@@ -113,13 +114,39 @@ function normalizeMessages(input) {
 }
 
 
-router.get('/status', (_req, res) => {
-  res.json({
+router.get('/status', async (req, res) => {
+  const configured = isAiConfigured();
+  const payload = {
     ok: true,
-    configured: isAiConfigured(),
+    configured,
     provider: readProvider(),
-    model: getModel()
-  });
+    model: getModel(),
+    // "live" = provider reachable, "local" = built-in French fallback.
+    mode: configured ? 'live' : 'local',
+    fallback: true
+  };
+
+  if (req.query.probe !== '1') return res.json(payload);
+
+  if (!configured) return res.json({ ...payload, reachable: false, probe: 'no_key' });
+
+  try {
+    const openai = getClient();
+    await openai.chat.completions.create({
+      model: getModel(),
+      max_tokens: 1,
+      messages: [{ role: 'user', content: 'ping' }]
+    });
+    return res.json({ ...payload, reachable: true, probe: 'ok' });
+  } catch (error) {
+    console.error('[AI] probe échouée:', error && error.name, '-', error && error.message);
+    return res.json({
+      ...payload,
+      mode: 'local',
+      reachable: false,
+      probe: error && error.status ? `http_${error.status}` : (error && error.name) || 'error'
+    });
+  }
 });
 
 router.post('/chat', aiLimiter, async (req, res) => {
@@ -130,18 +157,15 @@ router.post('/chat', aiLimiter, async (req, res) => {
     return errorJson(res, 400, 'AI_INVALID_REQUEST', validation.error);
   }
 
-  const apiKey = getApiKey();
-  if (!apiKey) {
-    return errorJson(
-      res,
-      503,
-      'AI_NOT_CONFIGURED',
-      'L\'assistant IA n\'est pas encore configuré : ajoutez AI_API_KEY (OpenAI) ou GEMINI_API_KEY (Gemini) dans backend/.env puis redémarrez le serveur.'
-    );
-  }
-
   const messages = validation.messages;
   const language = 'fr';
+  const apiKey = getApiKey();
+
+  // No key, or an unusable key: answer offline so the tutor always works.
+  if (!apiKey) {
+    return res.json({ ok: true, reply: answerLocally(messages), language, mode: 'local' });
+  }
+
   const model = getModel();
 
   try {
@@ -165,6 +189,7 @@ router.post('/chat', aiLimiter, async (req, res) => {
       ok: true,
       reply,
       language,
+      mode: 'live',
       model: completion.model || model
     });
   } catch (error) {
@@ -173,32 +198,20 @@ router.post('/chat', aiLimiter, async (req, res) => {
     const errorName = error && error.name;
     const errorMessage = String(error && error.message ? error.message : '');
 
-    if (errorName === 'APIConnectionTimeoutError' || errorName === 'AbortError' || /timed out/i.test(errorMessage)) {
-      return errorJson(res, 504, 'AI_TIMEOUT', 'L\'assistant met trop de temps à répondre. Réessayez.');
-    }
+    // Any provider failure (revoked key, quota, outage, timeout) silently
+    // degrades to the built-in French tutor. Students never see a key error.
+    const reason = errorName === 'APIConnectionTimeoutError' || errorName === 'AbortError' || /timed out/i.test(errorMessage)
+      ? 'timeout'
+      : (error && error.status ? `http_${error.status}` : 'unavailable');
 
-    if (errorName === 'APIConnectionError') {
-      return errorJson(res, 502, 'AI_UNREACHABLE', 'Impossible de joindre le service IA. Vérifiez la connexion Internet du serveur.');
-    }
-
-    if (error && error.status === 400 && readProvider() === 'gemini') {
-      return errorJson(res, 502, 'AI_AUTH_ERROR', 'Gemini a refusé la requête (clé API invalide ou requête non prise en charge). Vérifiez GEMINI_API_KEY dans backend/.env.');
-    }
-
-    if (error instanceof OpenAI.APIError) {
-      if (error.status === 401 || error.status === 403) {
-        return errorJson(res, 502, 'AI_AUTH_ERROR', 'La clé API de l\'assistant est invalide ou expirée. Vérifiez AI_API_KEY ou GEMINI_API_KEY dans backend/.env.');
-      }
-      if (error.status === 429) {
-        return errorJson(res, 429, 'AI_UPSTREAM_RATE_LIMIT', 'Le service IA est momentanément surchargé. Réessayez dans quelques instants.');
-      }
-      if (error.status === 404) {
-        return errorJson(res, 502, 'AI_MODEL_ERROR', `Le modèle « ${model} » est introuvable. Vérifiez AI_MODEL dans backend/.env.`);
-      }
-      return errorJson(res, 502, 'AI_UPSTREAM_ERROR', 'Le service IA a renvoyé une erreur. Réessayez dans un instant.');
-    }
-
-    return errorJson(res, 500, 'AI_ERROR', 'Erreur inattendue de l\'assistant. Réessayez.');
+    console.warn(`[AI] repli local (${reason}).`);
+    return res.json({
+      ok: true,
+      reply: answerLocally(messages),
+      language,
+      mode: 'local',
+      reason
+    });
   }
 });
 

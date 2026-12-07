@@ -1,5 +1,7 @@
-
-
+// MongoDB to Supabase Migration Script
+// Run: node backend/migrate-mongo-to-supabase.js
+// This script reads from MongoDB and inserts into Supabase.
+// It does NOT delete any MongoDB data.
 
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
@@ -101,8 +103,8 @@ async function migrateQuestions(mongoDb) {
   console.log(`Migrating ${questions.length} questions...`);
   
   const quizzes = await supabase.from('quizzes').select('id, slug').then(r => r.data || []);
-  
-  
+  // Build a map from MongoDB quiz _id to Supabase quiz id
+  // We need to query MongoDB quizzes to get the mapping
   const mongoQuizzes = await mongoDb.collection('quizzes').find().toArray();
   const quizIdMap = {};
   

@@ -1,4 +1,4 @@
-
+// Shared bootstrap for the public platform pages.
 import { mountShell } from './page-shell.js';
 import { initTranslations } from './translations.js';
 
@@ -39,7 +39,7 @@ export function formatDuration(seconds) {
 
 export async function initPage() {
   mountShell();
-  
+  // Mark a non-home view so translations don't replace the page's own <title>.
   document.body.dataset.view = 'page';
   try { initTranslations(); } catch (_) {}
 

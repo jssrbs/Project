@@ -115,7 +115,7 @@
   }
 }
 
-
+/* ---------------- Navbar: 1440px & 1616px — full layout ---------------- */
 @media (min-width: 1441px) {
   .navbar {
     grid-template-columns: 240px minmax(0, 1fr) 280px 160px;
@@ -128,7 +128,7 @@
   .search-bar__input { height: 46px; width: 100%; }
 }
 
-
+/* ---------------- Navbar: 1366px laptop ---------------- */
 @media (max-width: 1366px) {
   .navbar {
     grid-template-columns: 220px minmax(0, 1fr) 260px 140px;
@@ -142,7 +142,7 @@
   .search-bar__input { height: 44px; font-size: 0.9rem; padding: 0 40px 0 14px; }
 }
 
-
+/* ---------------- Navbar: 1024px tablet landscape — compact ---------------- */
 @media (max-width: 1024px) {
   .navbar {
     grid-template-columns: 200px minmax(0, 1fr) 240px 130px;
@@ -161,7 +161,7 @@
   .profile-avatar { width: 28px; height: 28px; font-size: 0.8rem; }
 }
 
-
+/* ---------------- Navbar: 768px and below — mobile drawer ---------------- */
 @media (max-width: 768px) {
   .menu-toggle { display: inline-flex; }
 
@@ -216,14 +216,14 @@
   .navbar__nav a:last-child { border-bottom: none; }
   .navbar__nav a[aria-current="page"] { background: var(--ds-bg-secondary); border-color: transparent; }
 
-  
+  /* Hide header search on mobile — search icon only in drawer */
   .navbar__search { display: none; }
 
   body.nav-open { overflow: hidden; }
   body.nav-open .site-header { background: var(--bg-soft); }
 }
 
-
+/* ---------------- Navbar: 390px and below ---------------- */
 @media (max-width: 390px) {
   .navbar { padding: 0 16px; grid-template-columns: 160px minmax(0, 1fr) 200px 110px; }
   .navbar__brand .brand__copy span { display: none; }
@@ -232,7 +232,7 @@
   .search-bar__input { height: 40px; font-size: 0.85rem; }
 }
 
-
+/* Ensure no horizontal overflow */
 html { overflow-x: clip; }
 body { overflow-x: hidden; }
 
@@ -683,7 +683,11 @@ body { overflow-x: hidden; }
 @media (max-width: 760px) { .net { padding:12px; } .net__svg { min-height:240px; } .net__dl { grid-template-columns:1fr; } }
 @media (prefers-reduced-motion: reduce) { .net__path.is-live { animation:none; } .net__packet.is-active animateMotion { display:none; } }
 
-
+/* ---------------------------------------------------------------
+   Home hero (.hero--journey): single column on tablet and phone.
+   Overrides legacy .hero__copy { display: contents } rules above
+   that broke the layout and caused horizontal overflow.
+   --------------------------------------------------------------- */
 @media (max-width: 1040px) {
   .hero--journey {
     grid-template-columns: minmax(0, 1fr);
@@ -726,7 +730,7 @@ body { overflow-x: hidden; }
   }
 }
 
-
+/* ---------------- Relocatable search bar ---------------- */
 @media (max-width: 1140px) {
   .search-slot--header {
     flex: 1 1 auto;
@@ -775,7 +779,7 @@ body { overflow-x: hidden; }
   }
 }
 
-
+/* ---------------- Hero search responsive ---------------- */
 @media (max-width: 640px) {
   .hero-search__heading { font-size: 1.1rem; }
   .hero-search__description { font-size: 0.88rem; max-width: 100%; }
@@ -787,7 +791,7 @@ body { overflow-x: hidden; }
   .search-bar--home .search-bar__clear { right: 3px; width: 26px; height: 26px; }
 }
 
-
+/* ---------------- Search results page responsive ---------------- */
 @media (max-width: 760px) {
   .search-results__card {
     grid-template-columns: 1fr;
@@ -800,6 +804,6 @@ body { overflow-x: hidden; }
   .search-page-info { min-width: auto; }
 }
 
-
+/* Ensure no horizontal overflow anywhere */
 html { overflow-x: clip; }
 body { overflow-x: hidden; }

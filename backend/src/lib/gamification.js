@@ -1,4 +1,4 @@
-
+// Gamification helpers backed by Supabase/Postgres.
 
 const DEFAULT_GAMIFICATION = {
   courseComplete: 100,
@@ -85,7 +85,9 @@ function levelProgress(xp, levels = DEFAULT_GAMIFICATION.levels) {
   };
 }
 
-
+/**
+ * Award XP exactly once per activity key. Returns null when already awarded.
+ */
 async function awardXp(db, userId, activityKey, points, meta = {}) {
   const award = Math.max(0, Math.round(Number(points) || 0));
   if (!userId || !activityKey || award <= 0) return null;

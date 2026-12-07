@@ -1,8 +1,12 @@
-
+/* ============================================================
+   THEME — "Computer Lab" dark design (loaded last on public pages)
+   One coherent dark UI: navy surfaces, cyan accent, circuit-grid backdrop.
+   Remove the <link> to this file to go back to the previous look.
+   ============================================================ */
 
 :root {
   color-scheme: dark;
-  
+  /* Re-map the light "design system" tokens used by the chrome to dark values. */
   --ds-bg: #071426;
   --ds-bg-card: #0e2238;
   --ds-bg-secondary: #112b46;
@@ -41,7 +45,7 @@ body {
   background-attachment: fixed;
 }
 
-
+/* ---------- Header ---------- */
 .site-header {
   background: rgba(7, 20, 38, .82);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
@@ -66,17 +70,17 @@ body {
   box-shadow: 0 0 18px rgba(53, 197, 232, .12);
 }
 .nav-index { color: var(--ds-primary); }
-
+/* The index numbers made the nav overflow and collide with the search box. */
 @media (max-width: 1440px) { .nav-index { display: none; } }
 
-
+/* Search */
 .search-bar { background: rgba(255, 255, 255, .04); border-color: var(--ds-border); color: var(--ds-text); }
 .search-bar:focus-within { border-color: var(--ds-primary); box-shadow: 0 0 0 3px rgba(53, 197, 232, .15); }
 .search-bar__input { color: var(--ds-text); background: transparent; }
 .search-bar__input::placeholder { color: var(--ds-text-dim); }
 .search-bar__icon { color: var(--ds-text-dim); }
 
-
+/* Profile button + dropdown (the dropdown used to be permanently open) */
 .profile-btn { color: var(--ds-text); border-radius: 999px; padding: 5px 14px 5px 5px; border: 1px solid var(--ds-border); background: rgba(255, 255, 255, .04); }
 .profile-btn:hover { background: rgba(53, 197, 232, .1); border-color: rgba(53, 197, 232, .4); color: #fff; }
 .profile-avatar { background: linear-gradient(135deg, #35c5e8, #2675d8); color: #04202c; }
@@ -86,7 +90,7 @@ body {
 .profile-dropdown__item--danger { color: var(--ds-danger); }
 .profile-dropdown__item--danger:hover { background: rgba(255, 122, 133, .12); }
 
-
+/* ---------- Buttons ---------- */
 .button { border-radius: 12px; font-weight: 700; letter-spacing: .01em; }
 .button--primary {
   background: linear-gradient(135deg, #5fd6f2 0%, #2fb6e0 45%, #2f8be6 100%);
@@ -102,7 +106,7 @@ body {
 .button--ghost { color: var(--ds-text); border-color: var(--ds-border-strong); background: rgba(255, 255, 255, .03); }
 .button--ghost:hover { background: rgba(53, 197, 232, .1); border-color: rgba(53, 197, 232, .5); color: #fff; }
 
-
+/* ---------- Hero ---------- */
 .hero--journey { align-items: center; }
 .hero--journey h1 {
   color: #fff;
@@ -113,15 +117,15 @@ body {
 }
 .hero--journey .hero__kicker, .hero__kicker { color: var(--ds-primary); }
 .hero__subtitle { color: var(--ds-text-muted); }
-
+/* "Que souhaitez-vous apprendre" block was centered inside a left-aligned hero. */
 .hero-search { align-items: flex-start; text-align: left; margin: 22px 0 0; max-width: 640px; }
 .hero-search__heading { color: #fff; font-size: 1.15rem; }
 .hero-search__description { color: var(--ds-text-muted); }
 .hero__actions { margin-top: 22px; }
 
-
-
-
+/* ---------- Section pages ---------- */
+/* Page titles were centered in a 980px column while the lab below spans the full width. */
+/* Same width/margins as .container so the title lines up with the lab below it. */
 .view .view-header { width: min(calc(100% - 40px), var(--container)); max-width: var(--container); margin-inline: auto; }
 @media (max-width: 640px) { .view .view-header { width: min(calc(100% - 24px), var(--container)); } }
 .view-header h1 { color: #fff; }
@@ -129,7 +133,7 @@ body {
 .eyebrow { color: var(--ds-primary); }
 .lab-frame { border-color: var(--ds-border-strong); }
 
-
+/* ---------- Auth modal & forms ---------- */
 .auth-overlay { background: rgba(3, 9, 18, .72); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .auth-modal { background: #0b1d33; color: var(--ds-text); border: 1px solid var(--ds-border-strong); box-shadow: 0 30px 90px rgba(0, 0, 0, .6); }
 .auth-modal__title { color: #fff; }
@@ -149,7 +153,7 @@ body {
 .auth-forgot:hover, .auth-footer__link:hover { color: var(--ds-primary-hover); text-decoration: underline; }
 .ds-form__error { color: var(--ds-danger); }
 
-
+/* ---------- Footer & misc ---------- */
 .site-footer { border-top-color: var(--ds-border); color: var(--ds-text-muted); }
 .site-footer strong { color: #fff; }
 :focus-visible { outline: 2px solid var(--ds-primary); outline-offset: 3px; }
@@ -158,16 +162,21 @@ body {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 
-
-
+/* ---------- Fixes found during visual review ---------- */
+/* Footer had a hard-coded white background, which made its white text invisible. */
 .site-footer { background: rgba(5, 13, 27, .72); }
 .site-footer a, .text-link { color: var(--ds-primary); }
-
+/* Magnifier icon was drawn on top of the placeholder text. */
 .search-bar__input { padding-left: 42px; }
-
+/* Home search block was centered in a flex slot, indenting it 30px from the hero text. */
 .search-slot--home { justify-content: flex-start; }
 
-
+/* ============================================================
+   NAVBAR — canonical responsive layout (must load last)
+   Keeps brand, page links, search and the connection button from
+   colliding at every width. `.navbar--plain` is used by the shared
+   page shell, which has no header search box.
+   ============================================================ */
 
 .navbar {
   grid-template-columns: auto minmax(0, 1fr) minmax(190px, 300px) auto;
@@ -183,7 +192,7 @@ body {
 
 .navbar__nav ul { gap: 2px; }
 
-
+/* Pages built by page-shell.js have no search field: drop its column. */
 .navbar--plain { grid-template-columns: auto minmax(0, 1fr) auto; }
 
 #profile-name {
@@ -193,10 +202,10 @@ body {
   white-space: nowrap;
 }
 
-
+/* Close button lives inside the off-canvas drawer; hidden on desktop. */
 .nav-close { display: none; }
 
-
+/* ---------- 1280px: tighten the four columns ---------- */
 @media (max-width: 1280px) {
   .navbar {
     grid-template-columns: auto minmax(0, 1fr) minmax(170px, 230px) auto;
@@ -209,7 +218,7 @@ body {
   .search-bar__input { height: 42px; font-size: 0.86rem; }
 }
 
-
+/* ---------- 1100px: drop subtitle, show avatar only ---------- */
 @media (max-width: 1100px) {
   .navbar {
     grid-template-columns: auto minmax(0, 1fr) minmax(160px, 200px) auto;
@@ -224,7 +233,7 @@ body {
   .profile-avatar { width: 30px; height: 30px; }
 }
 
-
+/* ---------- 900px: brand mark only on the search header ---------- */
 @media (max-width: 900px) {
   .navbar {
     grid-template-columns: auto minmax(0, 1fr) minmax(140px, 180px) auto;
@@ -235,7 +244,7 @@ body {
   .navbar__nav .nav-index { display: none !important; }
 }
 
-
+/* ---------- 768px: brand left, connection right, links in drawer ---------- */
 @media (max-width: 768px) {
   .navbar,
   .navbar--plain {
@@ -262,7 +271,9 @@ body {
   .navbar__brand .brand__copy strong { font-size: 0.82rem; }
 }
 
-
+/* ---------- 1024px and below: links go into the drawer ----------
+   With 7 links + search + connection there is no safe room left on a
+   tablet, so switch to the off-canvas menu before anything collides. */
 @media (max-width: 1024px) {
   .menu-toggle { display: inline-flex; }
 
@@ -318,7 +329,7 @@ body {
 
   .navbar__nav li { margin: 0; }
 
-  
+  /* In-drawer close button, aligned with the drawer padding. */
   .nav-close {
     display: inline-flex;
     align-items: center;

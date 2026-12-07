@@ -27,7 +27,7 @@ router.post('/events', async (req, res, next) => {
       return res.status(400).json({ error: 'Unsupported section.' });
     }
 
-    
+    // Store only a small allowlist of non-identifying learning metrics.
     const safeMetadata = {};
     if (Number.isFinite(metadata.durationSeconds)) {
       safeMetadata.durationSeconds = Math.max(0, Math.min(86400, Math.round(metadata.durationSeconds)));

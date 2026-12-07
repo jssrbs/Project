@@ -1,5 +1,14 @@
-
-
+// Create (or promote) the first administrator account.
+//
+// Usage:
+//   ADMIN_SETUP_EMAIL=you@example.com ADMIN_SETUP_PASSWORD=secret npm run setup:admin
+//
+// or pass the values as positional arguments:
+//   node backend/src/setup-admin.js you@example.com secret
+//
+// The account is stored in the Supabase `users` table with role = 'admin'.
+// Re-running the script is safe: an existing email is promoted to admin and
+// its password is reset to the supplied value.
 
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 

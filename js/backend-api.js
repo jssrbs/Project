@@ -45,9 +45,9 @@ export function trackQuizResult(score, total) {
   });
 }
 
-
-
-
+/* ------------------------------------------------------------------ */
+/* Auth helpers (HTTP-only cookies, same-origin credentials included) */
+/* ------------------------------------------------------------------ */
 
 async function apiFetch(path, { method = 'GET', body, headers = {} } = {}) {
   if (!API_BASE) throw new Error('API base not configured.');
@@ -99,9 +99,9 @@ export function authUpdatePassword({ currentPassword, newPassword }) {
   return apiFetch('auth/password', { method: 'PUT', body: { currentPassword, newPassword } });
 }
 
-
-
-
+/* ------------------------------------------------------------------ */
+/* Search                                                             */
+/* ------------------------------------------------------------------ */
 
 export function searchResources(q, { limit = 10, page, type } = {}) {
   if (!API_BASE) return Promise.resolve({ ok: true, results: [], query: q || '' });
@@ -118,9 +118,9 @@ export function searchResources(q, { limit = 10, page, type } = {}) {
   });
 }
 
-
-
-
+/* ------------------------------------------------------------------ */
+/* Admin API wrappers                                                 */
+/* ------------------------------------------------------------------ */
 
 function jsonResp(response) {
   return response.json().then(data => {
@@ -223,9 +223,9 @@ export function adminGetUserStats({ days = 30 } = {}) {
 }
 
 
-
-
-
+/* ------------------------------------------------------------------ */
+/* Admin: overview, results, rankings, settings                       */
+/* ------------------------------------------------------------------ */
 
 export function adminGetOverview() { return apiFetch(adminPath('overview')); }
 
@@ -255,9 +255,9 @@ export function adminGetRankings({ page = 1, limit = 20, search, status } = {}) 
 export function adminGetGamificationSettings() { return apiFetch(adminPath('settings/gamification')); }
 export function adminUpdateGamificationSettings(body) { return apiFetch(adminPath('settings/gamification'), { method: 'PUT', body }); }
 
-
-
-
+/* ------------------------------------------------------------------ */
+/* Public catalogue, quiz, leaderboard and student profile            */
+/* ------------------------------------------------------------------ */
 
 export function getCategories() { return apiFetch('categories'); }
 

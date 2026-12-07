@@ -81,7 +81,7 @@ router.post('/register', async (req, res, next) => {
 
     res.status(201).json({ ok: true, user });
   } catch (error) {
-    
+    // Race between the existence check above and the unique email index.
     if (isDuplicate(error)) {
       return errorJson(res, 409, 'EMAIL_EXISTS', 'This email is already registered. Please log in.');
     }

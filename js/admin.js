@@ -1337,7 +1337,7 @@ async function handleFormSubmit(e, entityType, isEdit) {
     } else if (key === 'isAdmin' || key === 'isActive' || key === 'isPublished' || key === 'suspended') {
       data[key] = formData.get(key) === 'on';
     } else if (key === 'password' && isEdit && !value) {
-      
+      // Keep the existing password when the field is left blank.
     } else {
       setNestedValue(data, key, value);
     }
@@ -1346,9 +1346,9 @@ async function handleFormSubmit(e, entityType, isEdit) {
   if (formData.has('quizIds')) data.quizIds = formData.getAll('quizIds');
 
   ['isAdmin', 'isActive', 'isPublished', 'suspended'].forEach(k => {
-    
-    
-    
+    // Only default to false when the form actually rendered that checkbox.
+    // Forms that drive publication through a "status" select must not send
+    // isActive/isPublished = false, otherwise new items are saved as drafts.
     const field = e.target.querySelector(`[name="${k}"]`);
     if (!(k in data) && field && field.type === 'checkbox') data[k] = field.checked;
   });

@@ -5,7 +5,7 @@ const { toUser } = require('../lib/mappers');
 const DEV_FALLBACK_SECRET = 'dev-secret-change-in-production';
 const JWT_SECRET = process.env.JWT_SECRET || DEV_FALLBACK_SECRET;
 if (process.env.NODE_ENV === 'production') {
-  
+  // Refuse to run in production with a publicly known signing key: anyone could forge admin tokens.
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET === DEV_FALLBACK_SECRET) {
     throw new Error('JWT_SECRET must be set to a long random value in production.');
   }
@@ -28,7 +28,7 @@ function tokenCookieOptions() {
     sameSite: IS_PRODUCTION && !COOKIE_DOMAIN ? 'None' : COOKIE_SAME_SITE,
     domain: COOKIE_DOMAIN,
     path: '/',
-    maxAge: 7 * 24 * 60 * 60 * 1000 
+    maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
   };
 }
 
@@ -66,7 +66,7 @@ async function verifyToken(token) {
 }
 
 function getTokenFromRequest(req) {
-  
+  // Prefer the HTTP-only cookie; fall back to Bearer header for API clients.
   if (req.signedCookies && req.signedCookies[COOKIE_NAME]) return req.signedCookies[COOKIE_NAME];
   if (req.cookies && req.cookies[COOKIE_NAME]) return req.cookies[COOKIE_NAME];
   const authHeader = req.headers.authorization;
